@@ -119,7 +119,7 @@ body.locked #login{display:flex}
 details.enr>summary{cursor:pointer;font-weight:800;color:var(--navy);font-size:16.5px;list-style:none;margin-bottom:10px}details.enr>summary::-webkit-details-marker{display:none}
 details.enr>summary:before{content:'▾';margin-left:8px;color:var(--teal)}details.enr:not([open])>summary:before{content:'◂'}
 .warnbox{background:var(--warnbg);color:#8a5204;border-radius:11px;padding:9px 14px;margin-top:8px;font-weight:600}
-.clrow{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--bd)}.clrow>b{min-width:110px;color:var(--navy);padding-top:4px}
+.stg td{background:#f1f6fb!important;font-weight:700}.clrow{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--bd)}.clrow>b{min-width:110px;color:var(--navy);padding-top:4px}
 .cl{background:#eef3f9;color:#2b3b55;padding:4px 12px;border-radius:9px;font-weight:600;border:1.5px solid transparent}
 .cl.hi,.avg.hi{background:#fde2e2;color:#b91c1c;border-color:#ef4444;font-weight:800;box-shadow:0 0 0 3px rgba(239,68,68,.12)}
 .avg{padding:3px 11px;border-radius:9px;font-weight:700;display:inline-block}.avg.ok{background:var(--okbg);color:#0e7c52}
@@ -164,7 +164,7 @@ const words=s=>String(s||'').trim().split(/\s+/).filter(Boolean);
 const todayStr=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 
 /* =============== الحالة والإعدادات الافتراضية =============== */
-const DEF={schoolName:'المدرسة',logo:'',sheetUrl:'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8DqxgPcoCGJYjqnmkwmBctLesO1jzcQveDthxQWTyc0s7lgXYTunKcxuWX6-eUepBQlpBmzuWCikd/pubhtml?gid=1941064716&single=true',sheetCols:{},sheetColsSaved:false,promo:[['baby class','KG 1'],['KG 1','KG 2']],classLimit:25,startCode:1001,refDate:'2026-10-01',
+const DEF={schoolName:'المدرسة',logo:'',sheetUrl:'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8DqxgPcoCGJYjqnmkwmBctLesO1jzcQveDthxQWTyc0s7lgXYTunKcxuWX6-eUepBQlpBmzuWCikd/pubhtml?gid=1941064716&single=true',sheetCols:{},sheetColsSaved:false,promo:[['baby class','KG 1'],['KG 1','KG 2']],startCode:1001,refDate:'2026-10-01',
  paidValue:'تم السداد',activePay:['تم السداد','استثناء'],withdrawValue:'سحب',
  stages:[],sections:[],langs:[],districts:[],addresses:[],levels:['ضعيف','مقبول','متوسط','ممتاز'],
  documents:['صور شخصية','شهادة ميلاد','شهادة تأمين صحي','استمارة نجاح'],
@@ -706,14 +706,40 @@ function setSheetFromMatrix(m){
  const seen={};sheetHdr=m[0].map((h,i)=>{let n=String(h??'').trim()||('عمود '+(i+1));if(seen[n]){seen[n]++;n+=' ('+seen[n]+')'}else seen[n]=1;return n});
  sheetRows=m.slice(1).map(r=>{const o={};sheetHdr.forEach((h,i)=>o[h]=String(r[i]??'').trim());return o});
 }
+/* تحميل عبر gviz بطريقة script (JSONP) — بتتخطى مشكلة CORS، وبتشتغل مع رابط الشيت العادي لو مشارك "أي شخص معه الرابط" */
+function gvizLoad(id,gid){
+ return new Promise((res,rej)=>{
+  const cb='gv'+Date.now(),s=document.createElement('script');let done=false;
+  const end=()=>{done=true;clearTimeout(tm);delete window[cb];s.remove()};
+  const tm=setTimeout(()=>{if(!done){end();rej(new Error('انتهت المهلة — الشيت غالبًا مش مشارك لأي شخص معه الرابط'))}},12000);
+  window[cb]=d=>{end();if(!d||d.status==='error'||!d.table){rej(new Error((d&&d.errors&&d.errors[0]&&d.errors[0].detailed_message)||'الشيت رفض الطلب'));return}
+   const labels=d.table.cols.map(c=>c.label||''),rows=d.table.rows.map(r=>(r.c||[]).map(c=>c?(c.f??c.v??''):''));
+   res(labels.some(x=>x)?[labels,...rows]:rows)};
+  s.onerror=()=>{if(!done){end();rej(new Error('تعذر الاتصال بجوجل شيت'))}};
+  s.src=`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:json;responseHandler:${cb}&gid=${gid||0}&headers=1`;
+  document.head.appendChild(s);
+ });
+}
 async function loadSheet(){
- const url=csvUrl(S.sheetUrl);if(!url){sheetStat={state:'idle',msg:''};return}
- sheetStat={state:'loading',msg:''};renderEnroll();
+ const raw=String(S.sheetUrl||'').trim(),url=csvUrl(raw);if(!url){sheetStat={state:'idle',msg:''};return}
+ sheetStat={state:'loading',msg:''};enrSig='';renderEnroll();
+ const errs=[];
+ /* المحاولة 1: CSV مباشر */
  try{
-  const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);
-  const t=await r.text();if(/^\s*<(!doctype|html)/i.test(t))throw new Error('الرابط مش منشور كـ CSV');
+  const r=await fetch(url,{cache:'no-store',credentials:'omit'});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const t=await r.text();if(/^\s*<(!doctype|html)/i.test(t))throw new Error('الرابط رجّع صفحة بدل CSV (الشيت غير منشور أو الرابط غلط)');
   setSheetFromMatrix(parseCSV(t));sheetStat={state:'ok',msg:'',at:Date.now(),src:'link'};
- }catch(e){sheetStat={state:'err',msg:e.message||String(e)}}
+ }catch(e){
+  errs.push(e.name==='TypeError'?'المتصفح منع الاتصال المباشر (CORS/شبكة/حجب)':e.message);
+  /* المحاولة 2: gviz للروابط العادية (مش روابط النشر d/e/) */
+  const m=raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/),isPub=/\/spreadsheets\/d\/e\//.test(raw);
+  if(m&&!isPub){
+   try{const gid=(raw.match(/[#&?]gid=(\d+)/)||[])[1];setSheetFromMatrix(await gvizLoad(m[1],gid));sheetStat={state:'ok',msg:'',at:Date.now(),src:'link'}}
+   catch(e2){errs.push(e2.message)}
+  }
+ }
+ if(sheetStat.state!=='ok')sheetStat={state:'err',msg:errs.join(' | '),url,pub:/\/spreadsheets\/d\/e\//.test(raw)};
  enrSig='';renderEnroll();if(curTab==='control'&&sub==='set')renderSettings();
 }
 function sheetFromFile(inp){
@@ -725,12 +751,12 @@ function sheetFromFile(inp){
 /* تخمين الأعمدة من أسماء العناوين */
 function guessCols(){
  const H=sheetHdr,find=(re,ex=[])=>H.find(h=>!ex.includes(h)&&re.test(h))||'';
- const cls=find(/new[\s_\-]*class/i),div=find(/division|\bdiv\b|الفصل|الشعبة/i,[cls]);
- const stage=find(/new[\s_\-]*(stage|grade|level)|المرحلة الجديدة|stage|grade|level|مرحلة|الصف/i,[cls,div]);
- const name=find(/name|اسم/i,[cls,div,stage]);
- return{stage,division:div,cls,name};
+ const div=find(/division|\bdiv\b|القسم|الشعبة|شعبة/i);
+ const stage=find(/new[\s_\-]*(stage|grade|level|class)|المرحلة الجديدة|stage|grade|level|class|مرحلة|الصف/i,[div]);
+ const name=find(/name|اسم/i,[stage,div]);
+ return{stage,division:div,name};
 }
-function effCols(){const g=guessCols(),c=S.sheetCols||{},o={};['stage','division','cls','name'].forEach(k=>o[k]=(c[k]&&sheetHdr.includes(c[k]))?c[k]:(c[k]===''&&S.sheetColsSaved?'':g[k]));return o}
+function effCols(){const g=guessCols(),c=S.sheetCols||{},o={};['stage','division','name'].forEach(k=>o[k]=(c[k]&&sheetHdr.includes(c[k]))?c[k]:(c[k]===''&&S.sheetColsSaved?'':g[k]));return o}
 /* الترحيل: يستبدل بداية النص (اسم المرحلة) ويحافظ على باقيه (مثل A أو 1) */
 const promoRe=f=>new RegExp('^\\s*'+String(f).trim().split(/[\s_\-]+/).filter(Boolean).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[\\s_\\-]*')+'(?!\\d)','i');
 function promote(v){
@@ -739,30 +765,27 @@ function promote(v){
  for(const[f,t]of ps){const re=promoRe(f);if(re.test(v))return{v:v.replace(re,t).replace(/\s+/g,' ').trim(),hit:true}}
  return{v,hit:false};
 }
-const natCmp=(a,b)=>String(a).localeCompare(String(b),'en',{numeric:true,sensitivity:'base'});
 function enrAgg(){
- const limit=+S.classLimit||25,C=effCols(),M=new Map(),unm=new Set();
- const get=(label)=>{const k=nrm(label);if(!M.has(k))M.set(k,{label,sheet:0,apps:0,classes:new Map(),unmapped:false});return M.get(k)};
+ const C=effCols(),M=new Map(),unm=new Set();
+ const NO='بدون قسم';
+ const get=(stage,div)=>{const k=nrm(stage);if(!M.has(k))M.set(k,{label:stage,unmapped:false,divs:new Map()});const g=M.get(k);
+  const dk=nrm(div||NO);if(!g.divs.has(dk))g.divs.set(dk,{label:div||NO,sheet:0,apps:0});return{g,d:g.divs.get(dk)}};
  let err='';
  if(sheetStat.state==='ok'){
   if(!C.stage)err='اختار عمود المرحلة من الإعدادات';
   else sheetRows.forEach(r=>{
    const st=String(r[C.stage]??'').trim();if(!st)return;if(C.name&&!String(r[C.name]??'').trim())return;
-   const p=promote(st),g=get(p.v);if(!p.hit){g.unmapped=true;unm.add(st)}
-   const dv=C.division?String(r[C.division]??'').trim():'',cl=C.cls?String(r[C.cls]??'').trim():'';
-   const cn=cl?promote(cl).v:(dv?p.v+' '+dv:p.v+' (بدون فصل)');
-   g.sheet++;g.classes.set(cn,(g.classes.get(cn)||0)+1);
+   const p=promote(st),x=get(p.v,C.division?String(r[C.division]??'').trim():'');
+   if(!p.hit){x.g.unmapped=true;unm.add(st)}x.d.sheet++;
   });
  }
- apps.filter(a=>!isWd(a)&&a.admStatus!=='رفض'&&a.stage).forEach(a=>{get(a.stage).apps++});
- const order=(S.stages||[]).map(nrm);
+ apps.filter(a=>!isWd(a)&&a.admStatus!=='رفض'&&a.stage).forEach(a=>{get(a.stage,(a.section||'').trim()).d.apps++});
+ const order=(S.stages||[]).map(nrm),dorder=(S.sections||[]).map(nrm);
  const list=[...M.values()].sort((a,b)=>{const ia=order.indexOf(nrm(a.label)),ib=order.indexOf(nrm(b.label));return(ia<0?999:ia)-(ib<0?999:ib)}).map(g=>{
-  const nc=g.classes.size,total=g.sheet+g.apps,avg=nc?total/nc:null;
-  return{label:g.label,sheet:g.sheet,apps:g.apps,total,nc,avg:avg===null?null:Math.round(avg*10)/10,avgSheet:nc?Math.round(g.sheet/nc*10)/10:null,
-   high:avg!==null&&avg>limit,extra:nc?Math.max(0,Math.ceil(total/limit)-nc):(total?Math.ceil(total/limit):0),unmapped:g.unmapped,
-   classes:[...g.classes.entries()].sort((a,b)=>natCmp(a[0],b[0]))};
+  const divs=[...g.divs.values()].sort((a,b)=>{const ia=dorder.indexOf(nrm(a.label)),ib=dorder.indexOf(nrm(b.label));return(ia<0?999:ia)-(ib<0?999:ib)||natCmp(a.label,b.label)}).map(d=>({...d,total:d.sheet+d.apps}));
+  return{label:g.label,unmapped:g.unmapped,divs,sheet:divs.reduce((s,d)=>s+d.sheet,0),apps:divs.reduce((s,d)=>s+d.apps,0),total:divs.reduce((s,d)=>s+d.total,0)};
  });
- return{list,limit,err,unm:[...unm]};
+ return{list,err,unm:[...unm]};
 }
 function renderEnroll(){
  const box=$('#enr');if(!box)return;
@@ -771,46 +794,43 @@ function renderEnroll(){
  if(enrChart){enrChart.destroy();enrChart=null}
  const st=sheetStat;let note='';
  if(st.state==='loading')note='<span class="mut">⏳ جارٍ تحميل الشيت...</span>';
- else if(st.state==='err')note=`<span style="color:var(--bad);font-weight:700">تعذر تحميل الشيت: ${esc(st.msg)}</span> <span class="mut">— تأكد إن الشيت منشور (ملف ← مشاركة ← نشر على الويب) أو ارفع الملف.</span>`;
+ else if(st.state==='err')note=`<div class="warnbox" style="width:100%"><b>تعذر تحميل الشيت:</b> ${esc(st.msg)}<br><span style="font-weight:600">جرّب تفتح <a href="${esc(st.url||'')}" target="_blank" rel="noopener">رابط الـ CSV ده</a> في تبويب جديد: لو نزّل/عرض بيانات يبقى المتصفح هو اللي بيمنع قراءته داخل الصفحة، ولو ظهرت صفحة خطأ يبقى الشيت مش منشور كـ CSV.</span></div>`;
  else if(st.state==='ok')note=`<span class="mut">✔ ${sheetRows.length} صف من الشيت${st.src==='file'?' (ملف مرفوع)':''}</span>`;
  const tools=`<div class="tbar"><button class="btn out sm" onclick="enrReload()">🔄 تحديث من الشيت</button><input type="file" id="enrFile" accept=".csv,.xlsx,.xls" hidden onchange="sheetFromFile(this)"><button class="btn out sm" onclick="$('#enrFile').click()">📂 رفع ملف بدل الرابط</button>${note}</div>`;
- const L=A.list,tot=L.reduce((s,x)=>s+x.total,0),nc=L.reduce((s,x)=>s+x.nc,0),over=L.reduce((s,x)=>s+x.classes.filter(c=>c[1]>A.limit).length,0);
- let h=`<details class="card enr" open><summary>📚 أعداد المراحل والفصول للعام الجديد <small class="mut">(الشيت + التقديمات الجديدة)</small></summary>${tools}`;
+ const L=A.list,tot=L.reduce((s,x)=>s+x.total,0),sh=L.reduce((s,x)=>s+x.sheet,0),ap=L.reduce((s,x)=>s+x.apps,0);
+ const dset=[];L.forEach(x=>x.divs.forEach(d=>{if(!dset.some(e=>nrm(e)===nrm(d.label)))dset.push(d.label)}));
+ let h=`<details class="card enr" open><summary>📚 أعداد المراحل والأقسام للعام الجديد <small class="mut">(الشيت + التقديمات الجديدة)</small></summary>${tools}`;
  if(A.err)h+=`<div class="empty">${esc(A.err)}</div>`;
  if(A.unm.length)h+=`<div class="warnbox">⚠ مراحل في الشيت مفيش لها ترحيل (اتحسبت زي ما هي): <b>${A.unm.map(esc).join('، ')}</b> — أضفها في الإعدادات ← جدول الترحيل.</div>`;
  if(L.length){
-  h+=`<div class="stats" style="margin-top:12px">${sc('إجمالي الطلاب المتوقع',tot,'👥','c1')}${sc('عدد الفصول',nc,'🏫','c5')}${sc('متوسط الطلاب/فصل',nc?(L.reduce((s,x)=>s+x.sheet+x.apps,0)/nc).toFixed(1):'—','📊','c6')}${sc(`فصول أكثر من ${A.limit}`,over,'🔴',over?'c4':'c2')}</div>
-  <div class="cgrid" style="grid-template-columns:minmax(320px,1fr) minmax(320px,1.4fr)"><div><canvas id="enrCh" style="max-height:300px"></canvas></div>
-  <div class="twrap" style="max-height:340px"><table><thead><tr><th>المرحلة</th><th>من الشيت</th><th>تقديمات جديدة</th><th>الإجمالي</th><th>عدد الفصول</th><th>متوسط/فصل</th><th>فصول إضافية مقترحة</th></tr></thead><tbody>${L.map(x=>`<tr><td><b>${esc(x.label)}</b>${x.unmapped?' <span class="bdg b-warn">بدون ترحيل</span>':''}</td><td>${x.sheet}</td><td>${x.apps}</td><td><b>${x.total}</b></td><td>${x.nc}</td><td>${x.avg===null?'—':`<span class="avg ${x.high?'hi':'ok'}">${x.avg}</span>`}</td><td>${x.extra?`<span class="bdg b-warn">+${x.extra}</span>`:'—'}</td></tr>`).join('')}</tbody></table></div></div>
-  <h4 style="margin:16px 0 8px">الفصول وأعداد الطلاب <small class="mut">— الأحمر = أكثر من ${A.limit} طالب (كثافة عالية)</small></h4>
-  ${L.filter(x=>x.nc).map(x=>`<div class="clrow"><b>${esc(x.label)}</b><div class="chips" style="margin:0">${x.classes.map(([n,c])=>`<span class="cl ${c>A.limit?'hi':''}">${esc(n)}: <b>${c}</b></span>`).join('')}</div></div>`).join('')}
-  <div class="mut" style="font-size:12px;margin-top:8px">أعداد الفصول من الشيت فقط، والتقديمات الجديدة (غير المسحوبة وغير المرفوضة) بتتحسب على مستوى المرحلة ومتوسط الفصل بيتحسب بعد إضافتها. "فصول إضافية مقترحة" = عدد الفصول اللازمة عند حد ${A.limit} طالب ناقص الفصول الحالية.</div>`;
+  h+=`<div class="stats" style="margin-top:12px">${sc('إجمالي الطلاب المتوقع',tot,'👥','c1')}${sc('من الشيت',sh,'📄','c5')}${sc('تقديمات جديدة',ap,'📝','c2')}${sc('المراحل',L.length,'🏷️','c6')}${sc('الأقسام',dset.length,'🧩','c3')}</div>
+  <div class="cgrid" style="grid-template-columns:minmax(320px,1fr) minmax(360px,1.2fr)"><div><canvas id="enrCh" style="max-height:340px"></canvas></div>
+  <div class="twrap" style="max-height:380px"><table><thead><tr><th>المرحلة</th><th>القسم (Division)</th><th>من الشيت</th><th>تقديمات جديدة</th><th>الإجمالي</th></tr></thead><tbody>${L.map(x=>`<tr class="stg"><td><b>${esc(x.label)}</b>${x.unmapped?' <span class="bdg b-warn">بدون ترحيل</span>':''}</td><td class="mut">إجمالي المرحلة</td><td><b>${x.sheet}</b></td><td><b>${x.apps}</b></td><td><b>${x.total}</b></td></tr>${x.divs.map(d=>`<tr><td></td><td>${esc(d.label)}</td><td>${d.sheet}</td><td>${d.apps}</td><td>${d.total}</td></tr>`).join('')}`).join('')}<tr class="stg"><td><b>الإجمالي الكلي</b></td><td></td><td><b>${sh}</b></td><td><b>${ap}</b></td><td><b>${tot}</b></td></tr></tbody></table></div></div>
+  <div class="mut" style="font-size:12px;margin-top:8px">القسم في التقديمات الجديدة = Division في الشيت. التقديمات المحسوبة: غير المسحوبة وغير المرفوضة، وبتتضاف تلقائيًا على مرحلة وقسم الطالب. لازم اسم القسم في الإعدادات يطابق اسمه في الشيت.</div>`;
  }else if(!A.err&&st.state!=='loading')h+=`<div class="empty">لا توجد بيانات بعد</div>`;
  h+='</details>';box.innerHTML=h;
  const cv=$('#enrCh',box);if(cv&&window.Chart){Chart.defaults.font.family='Cairo';
-  enrChart=new Chart(cv,{type:'bar',data:{labels:L.map(x=>x.label),datasets:[{label:'من الشيت',data:L.map(x=>x.sheet),backgroundColor:'#14305c',borderRadius:5},{label:'تقديمات جديدة',data:L.map(x=>x.apps),backgroundColor:'#12a4c8',borderRadius:5}]},options:{plugins:{legend:{display:true}},scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}}}});}
+  enrChart=new Chart(cv,{type:'bar',data:{labels:L.map(x=>x.label),datasets:dset.map((dl,i)=>({label:dl,data:L.map(x=>{const d=x.divs.find(e=>nrm(e.label)===nrm(dl));return d?d.total:0}),backgroundColor:PAL[i%PAL.length],borderRadius:4}))},options:{plugins:{legend:{display:true}},scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}}}});}
 }
 function enrReload(){enrSig='';loadSheet()}
 
 /* ---- إعدادات ربط الشيت ---- */
 function sheetCard(){
  const C=effCols(),H=sheetHdr,sel=(id,cur)=>`<select id="${id}"><option value="">— بدون —</option>${H.map(h=>`<option ${h===cur?'selected':''}>${esc(h)}</option>`).join('')}</select>`;
- return`<div class="card"><h4>ربط شيت الفصول (Google Sheets) وترحيل المراحل</h4>
- <div class="g gen"><div class="f full"><label>رابط الشيت المنشور</label><input id="sh_url" dir="ltr" value="${esc(S.sheetUrl||'')}" placeholder="https://docs.google.com/spreadsheets/d/e/.../pubhtml"><div class="hint">لازم الشيت يكون منشور على الويب (ملف ← مشاركة ← نشر على الويب). الحالة: ${sheetStat.state==='ok'?'✔ متصل ('+sheetRows.length+' صف)':sheetStat.state==='err'?'✘ '+esc(sheetStat.msg):'—'}</div></div>
+ return`<div class="card"><h4>ربط شيت المراحل (Google Sheets) وترحيل المراحل</h4>
+ <div class="g gen"><div class="f full"><label>رابط الشيت</label><input id="sh_url" dir="ltr" value="${esc(S.sheetUrl||'')}" placeholder="https://docs.google.com/spreadsheets/d/e/.../pubhtml"><div class="hint">ينفع رابط النشر على الويب (pubhtml)، أو رابط الشيت العادي بشرط المشاركة "أي شخص معه الرابط ← عارض". الحالة: ${sheetStat.state==='ok'?'✔ متصل ('+sheetRows.length+' صف)':sheetStat.state==='err'?'✘ '+esc(sheetStat.msg):'—'}</div></div>
  <div class="f full"><button class="btn out sm" onclick="shLoadCols()">🔄 تحميل الأعمدة من الشيت</button></div>
- <div class="f"><label>عمود المرحلة</label>${sel('sh_stage',C.stage)}</div>
- <div class="f"><label>عمود Division (الفصل)</label>${sel('sh_div',C.division)}</div>
- <div class="f"><label>عمود New_class</label>${sel('sh_cls',C.cls)}</div>
+ <div class="f"><label>عمود المرحلة (المرحلة الجديدة)</label>${sel('sh_stage',C.stage)}</div>
+ <div class="f"><label>عمود Division (القسم)</label>${sel('sh_div',C.division)}</div>
  <div class="f"><label>عمود اسم الطالب (اختياري — لتجاهل الصفوف الفاضية)</label>${sel('sh_name',C.name)}</div>
- <div class="f"><label>حد كثافة الفصل (أكثر منه يظهر بالأحمر)</label><input type="number" id="sh_lim" min="1" value="${+S.classLimit||25}"></div>
- <div class="f full"><label>جدول الترحيل (سطر لكل مرحلة: القديمة => الجديدة)</label><textarea id="sh_promo" rows="6" dir="ltr" style="text-align:left" placeholder="baby class => KG 1&#10;KG 1 => KG 2">${esc((S.promo||[]).map(p=>p[0]+' => '+p[1]).join('\n'))}</textarea><div class="hint">بيتطبق على عمود المرحلة وعلى New_class كمان (مثلًا "KG 1 A" تبقى "KG 2 A"). الحروف الكبيرة والصغيرة والمسافات مش فارقة.</div></div></div>
+ <div class="f full"><label>جدول الترحيل (سطر لكل مرحلة: القديمة => الجديدة)</label><textarea id="sh_promo" rows="6" dir="ltr" style="text-align:left" placeholder="baby class => KG 1&#10;KG 1 => KG 2">${esc((S.promo||[]).map(p=>p[0]+' => '+p[1]).join('\n'))}</textarea><div class="hint">الحروف الكبيرة والصغيرة والمسافات مش فارقة. أي مرحلة مالهاش سطر بتتحسب زي ما هي. لو عمود المرحلة في الشيت هو المرحلة الجديدة أصلًا، امسح جدول الترحيل عشان ما يترحلش مرتين.</div></div></div>
  <div class="mfoot" style="margin-top:8px"><button class="btn" onclick="saveSheetCfg()">حفظ إعدادات الشيت</button></div></div>`;
 }
 async function shLoadCols(){const u=$('#sh_url').value.trim();if(u!==S.sheetUrl)await saveSettings({sheetUrl:u});loadedUrl=S.sheetUrl;await loadSheet();if(sheetStat.state==='ok')toast('تم تحميل '+sheetHdr.length+' عمود');renderSettings()}
 async function saveSheetCfg(){
  const v=id=>($('#'+id)||{}).value||'';
  const promo=v('sh_promo').split('\n').map(l=>l.split(/=>|->|→/).map(x=>x.trim())).filter(p=>p.length>=2&&p[0]&&p[1]);
- await saveSettings({sheetUrl:v('sh_url').trim(),sheetCols:{stage:v('sh_stage'),division:v('sh_div'),cls:v('sh_cls'),name:v('sh_name')},sheetColsSaved:true,promo,classLimit:parseInt(v('sh_lim'))||25});
+ await saveSettings({sheetUrl:v('sh_url').trim(),sheetCols:{stage:v('sh_stage'),division:v('sh_div'),name:v('sh_name')},sheetColsSaved:true,promo});
  enrSig='';if(S.sheetUrl!==loadedUrl){loadedUrl=S.sheetUrl;await loadSheet()}toast('تم الحفظ ✔');renderSettings();
 }
 

@@ -759,9 +759,10 @@ function guessCols(){
 function effCols(){const g=guessCols(),c=S.sheetCols||{},o={};['stage','division','name'].forEach(k=>o[k]=(c[k]&&sheetHdr.includes(c[k]))?c[k]:(c[k]===''&&S.sheetColsSaved?'':g[k]));return o}
 /* الترحيل: يستبدل بداية النص (اسم المرحلة) ويحافظ على باقيه (مثل A أو 1) */
 const promoRe=f=>new RegExp('^\\s*'+String(f).trim().split(/[\s_\-]+/).filter(Boolean).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[\\s_\\-]*')+'(?!\\d)','i');
+const promoList=()=>(S.promo||[]).map(p=>Array.isArray(p)?[p[0],p[1]]:[p&&p.from,p&&p.to]).filter(p=>p[0]&&p[1]);
 function promote(v){
  v=String(v||'').trim();
- const ps=[...(S.promo||[])].filter(p=>p[0]&&p[1]).sort((a,b)=>String(b[0]).length-String(a[0]).length);
+ const ps=promoList().sort((a,b)=>String(b[0]).length-String(a[0]).length);
  for(const[f,t]of ps){const re=promoRe(f);if(re.test(v))return{v:v.replace(re,t).replace(/\s+/g,' ').trim(),hit:true}}
  return{v,hit:false};
 }
@@ -823,15 +824,17 @@ function sheetCard(){
  <div class="f"><label>عمود المرحلة (المرحلة الجديدة)</label>${sel('sh_stage',C.stage)}</div>
  <div class="f"><label>عمود Division (القسم)</label>${sel('sh_div',C.division)}</div>
  <div class="f"><label>عمود اسم الطالب (اختياري — لتجاهل الصفوف الفاضية)</label>${sel('sh_name',C.name)}</div>
- <div class="f full"><label>جدول الترحيل (سطر لكل مرحلة: القديمة => الجديدة)</label><textarea id="sh_promo" rows="6" dir="ltr" style="text-align:left" placeholder="baby class => KG 1&#10;KG 1 => KG 2">${esc((S.promo||[]).map(p=>p[0]+' => '+p[1]).join('\n'))}</textarea><div class="hint">الحروف الكبيرة والصغيرة والمسافات مش فارقة. أي مرحلة مالهاش سطر بتتحسب زي ما هي. لو عمود المرحلة في الشيت هو المرحلة الجديدة أصلًا، امسح جدول الترحيل عشان ما يترحلش مرتين.</div></div></div>
+ <div class="f full"><label>جدول الترحيل (سطر لكل مرحلة: القديمة => الجديدة)</label><textarea id="sh_promo" rows="6" dir="ltr" style="text-align:left" placeholder="baby class => KG 1&#10;KG 1 => KG 2">${esc(promoList().map(p=>p[0]+' => '+p[1]).join('\n'))}</textarea><div class="hint">الحروف الكبيرة والصغيرة والمسافات مش فارقة. أي مرحلة مالهاش سطر بتتحسب زي ما هي. لو عمود المرحلة في الشيت هو المرحلة الجديدة أصلًا، امسح جدول الترحيل عشان ما يترحلش مرتين.</div></div></div>
  <div class="mfoot" style="margin-top:8px"><button class="btn" onclick="saveSheetCfg()">حفظ إعدادات الشيت</button></div></div>`;
 }
 async function shLoadCols(){const u=$('#sh_url').value.trim();if(u!==S.sheetUrl)await saveSettings({sheetUrl:u});loadedUrl=S.sheetUrl;await loadSheet();if(sheetStat.state==='ok')toast('تم تحميل '+sheetHdr.length+' عمود');renderSettings()}
 async function saveSheetCfg(){
  const v=id=>($('#'+id)||{}).value||'';
- const promo=v('sh_promo').split('\n').map(l=>l.split(/=>|->|→/).map(x=>x.trim())).filter(p=>p.length>=2&&p[0]&&p[1]);
- await saveSettings({sheetUrl:v('sh_url').trim(),sheetCols:{stage:v('sh_stage'),division:v('sh_div'),name:v('sh_name')},sheetColsSaved:true,promo});
- enrSig='';if(S.sheetUrl!==loadedUrl){loadedUrl=S.sheetUrl;await loadSheet()}toast('تم الحفظ ✔');renderSettings();
+ const promo=v('sh_promo').split('\n').map(l=>l.split(/=>|->|→/).map(x=>x.trim())).filter(p=>p.length>=2&&p[0]&&p[1]).map(p=>({from:p[0],to:p[1]}));
+ try{
+  await saveSettings({sheetUrl:v('sh_url').trim(),sheetCols:{stage:v('sh_stage'),division:v('sh_div'),name:v('sh_name')},sheetColsSaved:true,promo});
+  enrSig='';if(S.sheetUrl!==loadedUrl){loadedUrl=S.sheetUrl;await loadSheet()}toast('تم الحفظ على Firebase ✔');renderSettings();
+ }catch(e){toast('تعذر الحفظ: '+(e.code||'')+' '+(e.message||e))}
 }
 
 /* =============== وحدة التحكم =============== */

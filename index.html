@@ -166,7 +166,7 @@ const todayStr=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toI
 /* =============== الحالة والإعدادات الافتراضية =============== */
 const DEF={schoolName:'المدرسة',logo:'',sheetUrl:'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8DqxgPcoCGJYjqnmkwmBctLesO1jzcQveDthxQWTyc0s7lgXYTunKcxuWX6-eUepBQlpBmzuWCikd/pubhtml?gid=1941064716&single=true',sheetCols:{},sheetColsSaved:false,promo:[['baby class','KG 1'],['KG 1','KG 2']],startCode:1001,refDate:'2026-10-01',
  paidValue:'تم السداد',activePay:['تم السداد','استثناء'],withdrawValue:'سحب',
- stages:[],sections:[],langs:[],districts:[],addresses:[],levels:['ضعيف','مقبول','متوسط','ممتاز'],
+ stages:[],sections:[],langs:[],districts:[],addresses:[],levels:['ضعيف','مقبول','متوسط','ممتاز'],religions:['مسلم','مسيحي'],levelMap:[],impMap:[],imp:{},
  documents:['صور شخصية','شهادة ميلاد','شهادة تأمين صحي','استمارة نجاح'],
  admStatuses:['قبول','رفض','استثناء','ملاحظة'],payStatuses:['لم يتم السداد','تم السداد','استثناء','سحب'],subjects:{}};
 let db,apps=[],S=JSON.parse(JSON.stringify(DEF)),nextCode=null,curTab='apps',sub='an',subjStage='',formPhoto;
@@ -206,6 +206,7 @@ function baseCols(){return[
  {k:'bd',l:'تاريخ الميلاد',f:a=>fmtD(a.bd)},
  {k:'age',l:'السن في '+fmtD(S.refDate),f:a=>ageTxt(a)},
  {k:'gender',l:'النوع',f:a=>a.gender},
+ {k:'religion',l:'الديانة',f:a=>a.religion},
  {k:'level',l:'مستوى الطالب',f:a=>a.level},
  {k:'iq',l:'درجة IQ',f:a=>a.iq??''},
  {k:'iqComment',l:'تعليق IQ',f:a=>a.iqComment},
@@ -314,7 +315,7 @@ function buildTab(){
  <div id="stats" class="stats"></div>
  ${curTab==='apps'?'<div id="enr"></div>':''}
  <div class="card"><div class="fbar" id="fbar"></div>
- <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button></div>
+ <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button>${curTab==='students'?'<button class="btn gold" onclick="importExport()">📤 ملف استيراد الطلاب</button>':''}</div>
  <div id="tbl" class="twrap"></div><div id="pager" class="pager"></div></div>`;
  buildFilters();refresh();
 }
@@ -322,7 +323,7 @@ function buildTab(){
 /* =============== الفلاتر =============== */
 function fdefs(){
  const o=a=>a.map(x=>[x,x]),YN=[['y','نعم'],['n','لا']];
- const common=[['stage','كل المراحل',o(S.stages)],['section','كل الأقسام',o(S.sections)],['lang','كل اللغات',o(S.langs)],['level','كل المستويات',o(S.levels)]];
+ const common=[['stage','كل المراحل',o(S.stages)],['section','كل الأقسام',o(S.sections)],['lang','كل اللغات',o(S.langs)],['level','كل المستويات',o(S.levels)],['religion','كل الديانات',o(S.religions)]];
  if(curTab==='apps')return[...common,['district','كل الولايات',o(S.districts)],['addr','كل العناوين',o(S.addresses)],['adm','كل حالات القبول',o(S.admStatuses)],['pay','كل حالات السداد',o(S.payStatuses.filter(x=>x!==S.withdrawValue))],['docs','الأوراق: الكل',[['full','مكتملة'],['part','ناقصة']]],['sib','الإخوة: الكل',[['y','لديه إخوة'],['n','بدون إخوة']]],['bus','الباص: الكل',[['y','مشترك'],['n','غير مشترك']]]];
  if(curTab==='grades')return[...common,['graded','الرصد: الكل',[['y','تم الرصد'],['n','لم يتم الرصد']]],['dg','التسليم للرصد: الكل',[['y','تم التسليم'],['n','لم يتم']]]];
  if(curTab==='students')return[...common,['district','كل الولايات',o(S.districts)],['addr','كل العناوين',o(S.addresses)],['gender','النوع: الكل',[['ذكر','ذكر'],['أنثى','أنثى']]],['sib','الإخوة: الكل',[['y','لديه إخوة'],['n','بدون إخوة']]],['bus','الباص: الكل',[['y','مشترك'],['n','غير مشترك']]],['deliv','التسليم: الكل',[['y','تم التسليم'],['n','لم يتم']]]];
@@ -341,7 +342,7 @@ function applyF(list){
  return list.filter(a=>{
   if(f.q){const t=[a.code,a.name,a.nameEn,a.nid,a.fatherPhone,a.motherPhone,a.fatherNid,a.motherNid,a.prevSchool,a.fatherName,a.motherName,a.receipt,a.addrDetail].join(' ').toLowerCase();if(!t.includes(f.q.toLowerCase()))return false}
   if(f.stage&&a.stage!==f.stage)return false;if(f.section&&a.section!==f.section)return false;if(f.lang&&a.lang!==f.lang)return false;
-  if(f.level&&a.level!==f.level)return false;if(f.district&&a.district!==f.district)return false;if(f.addr&&a.addrArea!==f.addr)return false;
+  if(f.level&&a.level!==f.level)return false;if(f.religion&&a.religion!==f.religion)return false;if(f.district&&a.district!==f.district)return false;if(f.addr&&a.addrArea!==f.addr)return false;
   if(f.adm&&a.admStatus!==f.adm)return false;if(f.pay&&a.payStatus!==f.pay)return false;if(f.gender&&a.gender!==f.gender)return false;
   if(f.docs==='full'&&docList(a).length<S.documents.length)return false;if(f.docs==='part'&&docList(a).length>=S.documents.length)return false;
   if(f.sib==='y'&&!sibN(a))return false;if(f.sib==='n'&&sibN(a))return false;
@@ -417,6 +418,7 @@ function editApp(id){
   <div class="f"><label>تاريخ الميلاد</label><input type="date" data-k="bd" value="${esc(a.bd||'')}"></div>
   <div class="f"><label>السن في ${fmtD(S.refDate)}</label><input readonly id="ageBox"></div>
   <div class="f"><label>النوع</label><select data-k="gender"><option value="">—</option><option ${a.gender==='ذكر'?'selected':''}>ذكر</option><option ${a.gender==='أنثى'?'selected':''}>أنثى</option></select></div>
+  <div class="f"><label>الديانة</label><select data-k="religion">${opts(S.religions,a.religion)}</select></div>
   <div class="f"><label>مستوى الطالب</label><select data-k="level">${opts(S.levels,a.level)}</select></div>
   <div class="f"><label>الولاية التعليمية</label><select data-k="district">${opts(S.districts,a.district)}</select></div>
  </div>
@@ -598,7 +600,8 @@ async function openProfile(id){
   [['المرحلة',a.stage],['القسم',a.section]],
   [['اللغة الثانية',a.lang],['مستوى الطالب',a.level]],
   [['المدرسة السابقة',a.prevSchool]],
-  [['تاريخ التقديم',fmtD(a.applyDate)],['الولاية التعليمية',a.district]]
+  [['تاريخ التقديم',fmtD(a.applyDate)],['الولاية التعليمية',a.district]],
+  [['الديانة',a.religion]]
  ])}</div><div class="ph">${ph?`<img src="${ph}">`:'صورة الطالب'}</div></div>
 
  ${sec('العنوان')}
@@ -837,6 +840,110 @@ async function saveSheetCfg(){
  }catch(e){toast('تعذر الحفظ: '+(e.code||'')+' '+(e.message||e))}
 }
 
+/* =============== ملف استيراد الطلاب (قالب import_students_template.xlsx) =============== */
+const IMP_HDR=['Student ID','Student Name','Arabic Name','Level','Section','Date of Birth','Email','Mobile','Parent ID','Parent Relationship','Parent Name','Father Mobile','Mother ID','Mother Name','Mother Mobile','Passport','Previous school Name','Admission Date ','Academic number','Nationality ID','National ID expire Date','Gender','Academic Status','Seat Number','Admission Year','Place of Birth','Address','Phone Number','Bus Number','Father Email','Father Nationality','Mother Email','Mother Nationality','Student religion','paid all the tuition fees','trustee','student second language','father job','father job phone number','PLACE OF BIRTH (SECONDARY LANGUAGE)','Previous school Name (SECONDARY LANGUAGE)','Passport Expiration Date '];
+/* قائمة Level الموجودة في القالب (ورقة LevelList) */
+const IMP_LEVELS=['L-KG01','A-KG01','L-Baby','A-Baby','L-KG02','A-KG02','L-Grade 01','A-Grade 01','L-Grade 02','A-Grade 02','L-Grade 03','A-Grade 03','L-Grade 04','A-Grade 04','L-Grade 05','A-Grade 05','L-Grade 06','A-Grade 06','L-Grade 07','A-Grade 07','L-Grade 08','A-Grade 08','L-Grade 09','A-Grade 09','A-Grade 10','A-Grade 11','L-Grade 10','A-Grade 12','L-Grade 11','L-Grade 12','LG01','LG02','LG03','LG04','LG05','LG06','LG07','LG08','LG09','LG10','AG01','AG02','AG03','AG04','AG05','AG06','AG07','AG08','AG09','ABA','LBA','AKG01','AKG02','LKG01','LKG02'];
+const IMP_DEF={male:'M',female:'F',rel:'1',natId:'8',cc:'+20'};
+const impCfg=()=>({...IMP_DEF,...(S.imp||{})});
+const lvKey=(s,c)=>nrm(s)+'|'+nrm(c);
+const levelOf=a=>{const m=(S.levelMap||[]).find(x=>lvKey(x.stage,x.section)===lvKey(a.stage,a.section));return m?m.level:''};
+function fmtPhone(v,cc){
+ v=String(v||'').trim();if(!v)return'';let d=v.replace(/[^\d+]/g,'');if(!d)return'';
+ const ccd=String(cc||'').replace(/\D/g,'');
+ if(d.startsWith('+'))return d;if(d.startsWith('00'))return'+'+d.slice(2);
+ if(d.startsWith('0'))return(cc||'')+d.slice(1);
+ if(ccd&&d.startsWith(ccd)&&d.length>=ccd.length+9)return'+'+d;
+ return(cc||'')+d;
+}
+function impRecord(a){
+ const c=impCfg(),issues=[];
+ const gender=a.gender==='ذكر'?c.male:a.gender==='أنثى'?c.female:'';
+ const level=levelOf(a);
+ const mp=(S.impMap||[]).map(x=>[nrm(x.from),x.to]);
+ const mapv=v=>{const f=mp.find(p=>p[0]===nrm(v));return f?f[1]:v};
+ /* الإجباري: Student ID (الرقم القومي للطالب) / Arabic Name / Level / Nationality ID (ثابت) / Gender — القسم Section بيتسيب فاضي */
+ if(!a.nid)issues.push('Student ID (الرقم القومي للطالب)');
+ if(!a.name)issues.push('Arabic Name');
+ if(!level)issues.push('Level (مفيش ربط للمرحلة+القسم)');
+ if(!c.natId)issues.push('Nationality ID (اكتب القيمة في الإعدادات)');
+ if(!gender)issues.push('Gender');
+ if(a.fatherNid&&!c.rel)issues.push('Parent Relationship');
+ const row=new Array(IMP_HDR.length).fill('');
+ const set=(h,v)=>{const i=IMP_HDR.indexOf(h);if(i<0)throw new Error('عمود مش موجود: '+h);row[i]=v===undefined||v===null?'':v};
+ set('Student ID',a.nid||'');
+ set('Student Name',a.nameEn||'');
+ set('Arabic Name',a.name||'');
+ set('Level',level);
+ set('Academic number',a.code??'');
+ set('Date of Birth',a.bd||'');
+ set('Parent ID',a.fatherNid||'');
+ set('Parent Relationship',a.fatherNid?c.rel:'');
+ set('Parent Name',a.fatherEn||'');
+ set('Father Mobile',fmtPhone(a.fatherPhone,c.cc));
+ set('Mother ID',a.motherNid||'');
+ set('Mother Name',a.motherEn||'');
+ set('Mother Mobile',fmtPhone(a.motherPhone,c.cc));
+ set('Nationality ID',c.natId);
+ set('Gender',gender);
+ set('Address',a.addrDetail||'');
+ set('student second language',mapv(a.lang||''));
+ set('father job',a.fatherJob||'');
+ return{a,row,issues};
+}
+let lastImp=[];
+function importExport(){
+ const rows=applyF(baseRows()).slice().sort((x,y)=>(x.code||0)-(y.code||0));
+ if(!rows.length)return toast('لا يوجد طلاب للتصدير');
+ lastImp=rows.map(impRecord);const bad=lastImp.filter(r=>r.issues.length);
+ if(!bad.length)return doImpXlsx(lastImp);
+ const o=modal(`<h3>مراجعة قبل التصدير<span class="x" onclick="closeM(this)">×</span></h3>
+ <p style="margin-bottom:10px"><b>${bad.length}</b> طالب من <b>${lastImp.length}</b> ناقصهم بيانات إجبارية (Student ID / Arabic Name / Level / Gender).</p>
+ <div class="twrap" style="max-height:46vh"><table><thead><tr><th>الكود</th><th>الاسم</th><th>الناقص</th></tr></thead><tbody>${bad.slice(0,200).map(r=>`<tr><td>${esc(r.a.code)}</td><td>${esc(r.a.name)}</td><td style="color:var(--bad);font-weight:700">${esc(r.issues.join('، '))}</td></tr>`).join('')}</tbody></table></div>
+ ${bad.length>200?'<p class="mut">…وغيرهم</p>':''}
+ <div class="mfoot"><button class="btn out" onclick="closeM(this)">إلغاء</button><button class="btn orange" onclick="closeM(this);doImpXlsx(lastImp.filter(r=>!r.issues.length))">تصدير الجاهزين فقط (${lastImp.length-bad.length})</button><button class="btn" onclick="closeM(this);doImpXlsx(lastImp)">تصدير الكل (${lastImp.length})</button></div>`,'w');
+ o.onmousedown=null;
+}
+function doImpXlsx(recs){
+ if(!recs.length)return toast('مفيش صفوف جاهزة للتصدير');
+ const aoa=[IMP_HDR,...recs.map(r=>r.row)];
+ const ws=XLSX.utils.aoa_to_sheet(aoa);
+ /* كل القيم نصوص عشان الأرقام القومية الطويلة ما تتحولش لصيغة علمية */
+ const R=XLSX.utils.decode_range(ws['!ref']);
+ for(let r=1;r<=R.e.r;r++)for(let c=0;c<=R.e.c;c++){const cell=ws[XLSX.utils.encode_cell({r,c})];if(!cell||cell.v==='')continue;cell.t='s';cell.v=String(cell.v);cell.z='@'}
+ ws['!cols']=IMP_HDR.map(h=>({wch:Math.max(12,h.length+3)}));
+ const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Sheet1');
+ XLSX.writeFile(wb,`import_students_${new Date().toISOString().slice(0,10)}.xlsx`);toast(`تم تصدير ${recs.length} طالب ✔`);
+}
+/* ---- إعدادات ملف الاستيراد ---- */
+function importCard(){
+ const c=impCfg(),pairs=[],seen=new Set(),add=(s,x)=>{const k=lvKey(s,x);if(!seen.has(k)&&(s||x)){seen.add(k);pairs.push([s||'',x||''])}};
+ (S.stages||[]).forEach(s=>(S.sections||[]).forEach(x=>add(s,x)));apps.forEach(a=>add(a.stage,a.section));
+ const cur=(s,x)=>{const m=(S.levelMap||[]).find(m=>lvKey(m.stage,m.section)===lvKey(s,x));return m?m.level:''};
+ return`<div class="card"><h4>ملف استيراد الطلاب (تبويب شؤون الطلاب)</h4>
+ <p class="mut" style="margin-bottom:10px">بيطلّع Excel بنفس أعمدة القالب. Student ID = الرقم القومي للطالب، وAcademic number = كود الطالب، وParent Name وMother Name بالإنجليزي، وAddress = العنوان بالتفصيل، وSection والباقي بيتسيبوا فاضيين. الإجباري: Student ID / Arabic Name / Level / Gender.</p>
+ <div class="g gen">
+  <div class="f"><label>رمز الذكر</label><input id="im_m" value="${esc(c.male)}"></div>
+  <div class="f"><label>رمز الأنثى</label><input id="im_f" value="${esc(c.female)}"></div>
+  <div class="f"><label>Parent Relationship — الأب</label><input id="im_rel" value="${esc(c.rel)}"><div class="hint">بتتكتب لما الرقم القومي للأب موجود (الأب = 1)</div></div>
+  <div class="f"><label>Nationality ID (قيمة ثابتة لكل الطلاب)</label><input id="im_nat" value="${esc(c.natId)}"></div>
+  <div class="f"><label>رمز الدولة للتليفونات</label><input id="im_cc" dir="ltr" value="${esc(c.cc)}"></div>
+  <div class="f full"><label>استبدال قيم اللغة الثانية (لو القالب محتاج اسم تاني) — سطر لكل قيمة: القيمة => القيمة الجديدة</label><textarea id="im_map" rows="3" placeholder="الفرنسية => French">${esc((S.impMap||[]).map(x=>x.from+' => '+x.to).join('\n'))}</textarea></div>
+ </div>
+ <h4 style="margin:16px 0 8px">ربط (المرحلة + القسم) بقيمة Level في القالب</h4>
+ <datalist id="impLevels">${IMP_LEVELS.map(l=>`<option value="${esc(l)}">`).join('')}</datalist>
+ ${pairs.length?`<div class="twrap" style="max-height:340px"><table><thead><tr><th>المرحلة</th><th>القسم</th><th>Level في القالب</th></tr></thead><tbody>${pairs.map(([s,x])=>`<tr><td>${esc(s)||'—'}</td><td>${esc(x)||'—'}</td><td><input list="impLevels" data-lvs="${esc(s)}" data-lvx="${esc(x)}" value="${esc(cur(s,x))}" placeholder="مثال: A-Grade 01" style="width:200px;border:1.5px solid var(--bd);border-radius:9px;padding:6px 10px"></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">أضف المراحل والأقسام من الإعدادات الأول</div>'}
+ <div class="mut" style="font-size:12px;margin-top:6px">قيم القالب: A- = عربي، L- = لغات (مثال: A-Grade 01 = الصف الأول القسم العربي).</div>
+ <div class="mfoot" style="margin-top:8px"><button class="btn" onclick="saveImpCfg()">حفظ إعدادات الاستيراد</button></div></div>`;
+}
+async function saveImpCfg(){
+ const v=id=>($('#'+id)||{}).value||'';
+ const levelMap=$$('[data-lvs]').map(e=>({stage:e.dataset.lvs,section:e.dataset.lvx,level:e.value.trim()})).filter(x=>x.level);
+ const impMap=v('im_map').split('\n').map(l=>l.split(/=>|->|→/).map(x=>x.trim())).filter(p=>p.length>=2&&p[0]&&p[1]).map(p=>({from:p[0],to:p[1]}));
+ try{await saveSettings({levelMap,impMap,imp:{male:v('im_m').trim()||'M',female:v('im_f').trim()||'F',rel:v('im_rel').trim(),natId:v('im_nat').trim(),cc:v('im_cc').trim()}});toast('تم حفظ إعدادات الاستيراد على Firebase ✔')}
+ catch(e){toast('تعذر الحفظ: '+(e.code||'')+' '+(e.message||e))}
+}
+
 /* =============== وحدة التحكم =============== */
 function buildControl(){
  $('#main').innerHTML=`<div class="head"><h2>وحدة التحكم</h2></div><div class="sub"><button id="sbAn" onclick="setSub('an')">📈 تحليل البيانات</button><button id="sbSet" onclick="setSub('set')">⚙️ الإعدادات</button></div><div id="ctl"></div>`;
@@ -862,12 +969,13 @@ function renderSettings(){
  </div></div>
  <div class="card"><h4>شعار المدرسة (يظهر في الطباعة وملف الطالب)</h4><div class="photo"><div class="pbox" style="width:140px;height:96px;background:#fff">${S.logo?`<img src="${S.logo}" style="object-fit:contain">`:'لا يوجد شعار'}</div><div><input type="file" id="lgFile" accept="image/*" hidden onchange="upLogo(this)"><button class="btn sm" onclick="$('#lgFile').click()">📤 رفع الشعار</button> ${S.logo?'<button class="btn sm red" onclick="rmLogo()">حذف</button>':''}<div class="mut" style="margin-top:6px;font-size:12px">يُصغَّر تلقائيًا. يُفضَّل PNG بخلفية شفافة.</div></div></div></div>
  ${sheetCard()}
+ ${importCard()}
  <div class="card"><h4>منطق سداد المصروفات</h4><div class="g gen">
   <div class="f"><label>حالة "تم السداد" (يظهر معها رقم الإيصال)</label>${sel(S.paidValue,"saveSettings({paidValue:this.value}).then(()=>toast('تم الحفظ'))")}</div>
   <div class="f"><label>حالة "السحب" (ينقل الملف إلى ملفات السحب)</label>${sel(S.withdrawValue,"saveSettings({withdrawValue:this.value}).then(()=>toast('تم الحفظ'))")}</div>
   <div class="f full"><label>الحالات التي تُظهر الطالب في رصد التقديمات وشؤون الطلاب</label><div class="chk">${S.payStatuses.map(x=>`<label><input type="checkbox" ${S.activePay.includes(x)?'checked':''} onchange="togActive(this.dataset.n,this.checked)" data-n="${esc(x)}">${esc(x)}</label>`).join('')}</div></div>
  </div></div>
- <div class="sgrid">${listEd('stages','المراحل')}${listEd('sections','الأقسام')}${listEd('langs','اللغات الأجنبية الثانية')}${listEd('levels','مستويات الطالب')}${listEd('districts','الولايات التعليمية')}${listEd('addresses','العناوين (المناطق)')}${listEd('documents','الأوراق المطلوبة')}${listEd('admStatuses','حالات القبول')}${listEd('payStatuses','حالات سداد المصروفات')}</div>
+ <div class="sgrid">${listEd('stages','المراحل')}${listEd('sections','الأقسام')}${listEd('langs','اللغات الأجنبية الثانية')}${listEd('levels','مستويات الطالب')}${listEd('religions','الديانات')}${listEd('districts','الولايات التعليمية')}${listEd('addresses','العناوين (المناطق)')}${listEd('documents','الأوراق المطلوبة')}${listEd('admStatuses','حالات القبول')}${listEd('payStatuses','حالات سداد المصروفات')}</div>
  <div class="card"><h4>مواد الرصد لكل مرحلة</h4>
   ${S.stages.length?`<div class="addrow" style="margin-bottom:12px;max-width:340px"><select onchange="subjStage=this.value;renderSettings()" style="border:1.5px solid var(--bd);border-radius:11px;padding:9px 13px;width:100%">${S.stages.map(x=>`<option ${x===subjStage?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
   ${subs.map((s,i)=>`<div class="subrow"><input value="${esc(s.name)}" onchange="editSubj(${i},'name',this.value)"><input type="number" placeholder="الدرجة" value="${s.max||''}" onchange="editSubj(${i},'max',this.value)"><button class="btn sm red" onclick="rmSubj(${i})">×</button></div>`).join('')||'<small class="mut">لا توجد مواد لهذه المرحلة</small>'}

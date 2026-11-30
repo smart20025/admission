@@ -47,6 +47,7 @@ main{padding:26px 30px;flex:1;animation:fade .35s ease}
 .btn.red{background:linear-gradient(135deg,#e25a5a,#c93a3a);box-shadow:0 4px 12px rgba(214,69,69,.3)}
 .btn.orange{background:linear-gradient(135deg,#f0a23a,#d9780c);box-shadow:0 4px 12px rgba(229,138,20,.3)}
 .btn.navy{background:linear-gradient(135deg,var(--navy3),var(--navy));box-shadow:0 4px 12px rgba(20,48,92,.3)}
+.btn.wa{background:linear-gradient(135deg,#25d366,#128c7e);box-shadow:0 4px 12px rgba(37,211,102,.3)}
 .btn.gold{background:linear-gradient(135deg,#d8b45e,#b98d2e);box-shadow:0 4px 12px rgba(185,141,46,.3)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin-bottom:20px}
 .sc{background:var(--card);border-radius:18px;padding:16px 18px;box-shadow:var(--sh);border:1px solid var(--bd);display:flex;align-items:center;gap:14px;transition:.2s;position:relative;overflow:hidden}
@@ -315,7 +316,7 @@ function buildTab(){
  <div id="stats" class="stats"></div>
  ${curTab==='apps'?'<div id="enr"></div>':''}
  <div class="card"><div class="fbar" id="fbar"></div>
- <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button>${curTab==='students'?'<button class="btn gold" onclick="importExport()">📤 ملف استيراد الطلاب</button>':''}</div>
+ <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button><button class="btn out" onclick="vcardExport()">📇 جهات الاتصال vCard</button>${curTab==='students'?'<button class="btn gold" onclick="importExport()">📤 ملف استيراد الطلاب</button>':''}</div>
  <div id="tbl" class="twrap"></div><div id="pager" class="pager"></div></div>`;
  buildFilters();refresh();
 }
@@ -376,7 +377,7 @@ function refresh(){
  $('#pager').innerHTML=pages>1?Array.from({length:pages},(_,i)=>`<button class="${i+1===P[curTab]?'on':''}" onclick="P[curTab]=${i+1};refresh()">${i+1}</button>`).join(''):'';
 }
 function acts(a){
- const v=`<button class="btn sm out" onclick="viewApp('${a.id}')">عرض</button><button class="btn sm gold" onclick="openProfile('${a.id}')">📄 ملف</button>`;
+ const v=`<button class="btn sm out" onclick="viewApp('${a.id}')">عرض</button><button class="btn sm gold" onclick="openProfile('${a.id}')">📄 ملف</button><button class="btn sm wa" onclick="waPick('${a.id}')" title="واتساب">💬</button>`;
  if(curTab==='apps')return v+`<button class="btn sm navy" onclick="editApp('${a.id}')">تعديل</button><button class="btn sm red" onclick="delApp('${a.id}')">حذف</button>`;
  if(curTab==='grades')return`<button class="btn sm orange" onclick="gradeApp('${a.id}')">رصد</button>`+v;
  if(curTab==='wd')return v+`<button class="btn sm navy" onclick="editApp('${a.id}')">تعديل</button><button class="btn sm red" onclick="delApp('${a.id}')">حذف</button>`;
@@ -755,11 +756,13 @@ function sheetFromFile(inp){
 function guessCols(){
  const H=sheetHdr,find=(re,ex=[])=>H.find(h=>!ex.includes(h)&&re.test(h))||'';
  const div=find(/division|\bdiv\b|القسم|الشعبة|شعبة/i);
- const stage=find(/new[\s_\-]*(stage|grade|level|class)|المرحلة الجديدة|stage|grade|level|class|مرحلة|الصف/i,[div]);
- const name=find(/name|اسم/i,[stage,div]);
- return{stage,division:div,name};
+ const cls=find(/new[\s_\-]*class|الفصل الجديد|^\s*class\s*$|الفصل|فصل/i,[div]);
+ let stage=find(/new[\s_\-]*(stage|grade|level)|المرحلة الجديدة|stage|grade|level|مرحلة|الصف/i,[div,cls]);
+ if(!stage)stage=find(/class/i,[div,cls]);
+ const name=find(/name|اسم/i,[stage,div,cls]);
+ return{stage,division:div,cls,name};
 }
-function effCols(){const g=guessCols(),c=S.sheetCols||{},o={};['stage','division','name'].forEach(k=>o[k]=(c[k]&&sheetHdr.includes(c[k]))?c[k]:(c[k]===''&&S.sheetColsSaved?'':g[k]));return o}
+function effCols(){const g=guessCols(),c=S.sheetCols||{},o={};['stage','division','cls','name'].forEach(k=>o[k]=(c[k]&&sheetHdr.includes(c[k]))?c[k]:(c[k]===''&&S.sheetColsSaved?'':g[k]));return o}
 /* الترحيل: يستبدل بداية النص (اسم المرحلة) ويحافظ على باقيه (مثل A أو 1) */
 const promoRe=f=>new RegExp('^\\s*'+String(f).trim().split(/[\s_\-]+/).filter(Boolean).map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[\\s_\\-]*')+'(?!\\d)','i');
 const promoList=()=>(S.promo||[]).map(p=>Array.isArray(p)?[p[0],p[1]]:[p&&p.from,p&&p.to]).filter(p=>p[0]&&p[1]);
@@ -769,10 +772,11 @@ function promote(v){
  for(const[f,t]of ps){const re=promoRe(f);if(re.test(v))return{v:v.replace(re,t).replace(/\s+/g,' ').trim(),hit:true}}
  return{v,hit:false};
 }
+const natCmp=(a,b)=>String(a).localeCompare(String(b),'en',{numeric:true,sensitivity:'base'});
 function enrAgg(){
- const C=effCols(),M=new Map(),unm=new Set();
+ const C=effCols(),M=new Map(),unm=new Set(),limit=+S.classLimit||25;
  const NO='بدون قسم';
- const get=(stage,div)=>{const k=nrm(stage);if(!M.has(k))M.set(k,{label:stage,unmapped:false,divs:new Map()});const g=M.get(k);
+ const get=(stage,div)=>{const k=nrm(stage);if(!M.has(k))M.set(k,{label:stage,unmapped:false,divs:new Map(),classes:new Map(),noClass:0});const g=M.get(k);
   const dk=nrm(div||NO);if(!g.divs.has(dk))g.divs.set(dk,{label:div||NO,sheet:0,apps:0});return{g,d:g.divs.get(dk)}};
  let err='';
  if(sheetStat.state==='ok'){
@@ -781,15 +785,21 @@ function enrAgg(){
    const st=String(r[C.stage]??'').trim();if(!st)return;if(C.name&&!String(r[C.name]??'').trim())return;
    const p=promote(st),x=get(p.v,C.division?String(r[C.division]??'').trim():'');
    if(!p.hit){x.g.unmapped=true;unm.add(st)}x.d.sheet++;
+   if(C.cls){const cl=String(r[C.cls]??'').trim();if(cl){const cn=promote(cl).v;x.g.classes.set(cn,(x.g.classes.get(cn)||0)+1)}else x.g.noClass++}
   });
  }
  apps.filter(a=>!isWd(a)&&a.admStatus!=='رفض'&&a.stage).forEach(a=>{get(a.stage,(a.section||'').trim()).d.apps++});
  const order=(S.stages||[]).map(nrm),dorder=(S.sections||[]).map(nrm);
  const list=[...M.values()].sort((a,b)=>{const ia=order.indexOf(nrm(a.label)),ib=order.indexOf(nrm(b.label));return(ia<0?999:ia)-(ib<0?999:ib)}).map(g=>{
   const divs=[...g.divs.values()].sort((a,b)=>{const ia=dorder.indexOf(nrm(a.label)),ib=dorder.indexOf(nrm(b.label));return(ia<0?999:ia)-(ib<0?999:ib)||natCmp(a.label,b.label)}).map(d=>({...d,total:d.sheet+d.apps}));
-  return{label:g.label,unmapped:g.unmapped,divs,sheet:divs.reduce((s,d)=>s+d.sheet,0),apps:divs.reduce((s,d)=>s+d.apps,0),total:divs.reduce((s,d)=>s+d.total,0)};
+  const apps_=divs.reduce((s,d)=>s+d.apps,0);
+  /* الفصول: المستهدف = الأكبر بين حد الكثافة (25) وأعلى فصل، والمتبقي = مجموع (المستهدف − عدد كل فصل) */
+  const cl=[...g.classes.entries()].sort((a,b)=>natCmp(a[0],b[0])),nc=cl.length,top=nc?Math.max(...cl.map(x=>x[1])):0;
+  const target=nc?Math.max(limit,top):0,remaining=nc?cl.reduce((s,x)=>s+(target-x[1]),0):0;
+  return{label:g.label,unmapped:g.unmapped,divs,sheet:divs.reduce((s,d)=>s+d.sheet,0),apps:apps_,total:divs.reduce((s,d)=>s+d.total,0),
+   classes:cl,nc,top,topNames:nc?cl.filter(x=>x[1]===top).map(x=>x[0]):[],target,remaining,after:nc?remaining-apps_:null,noClass:g.noClass};
  });
- return{list,err,unm:[...unm]};
+ return{list,err,unm:[...unm],limit,hasCls:!!C.cls};
 }
 function renderEnroll(){
  const box=$('#enr');if(!box)return;
@@ -811,6 +821,16 @@ function renderEnroll(){
   <div class="cgrid" style="grid-template-columns:minmax(320px,1fr) minmax(360px,1.2fr)"><div><canvas id="enrCh" style="max-height:340px"></canvas></div>
   <div class="twrap" style="max-height:380px"><table><thead><tr><th>المرحلة</th><th>القسم (Division)</th><th>من الشيت</th><th>تقديمات جديدة</th><th>الإجمالي</th></tr></thead><tbody>${L.map(x=>`<tr class="stg"><td><b>${esc(x.label)}</b>${x.unmapped?' <span class="bdg b-warn">بدون ترحيل</span>':''}</td><td class="mut">إجمالي المرحلة</td><td><b>${x.sheet}</b></td><td><b>${x.apps}</b></td><td><b>${x.total}</b></td></tr>${x.divs.map(d=>`<tr><td></td><td>${esc(d.label)}</td><td>${d.sheet}</td><td>${d.apps}</td><td>${d.total}</td></tr>`).join('')}`).join('')}<tr class="stg"><td><b>الإجمالي الكلي</b></td><td></td><td><b>${sh}</b></td><td><b>${ap}</b></td><td><b>${tot}</b></td></tr></tbody></table></div></div>
   <div class="mut" style="font-size:12px;margin-top:8px">القسم في التقديمات الجديدة = Division في الشيت. التقديمات المحسوبة: غير المسحوبة وغير المرفوضة، وبتتضاف تلقائيًا على مرحلة وقسم الطالب. لازم اسم القسم في الإعدادات يطابق اسمه في الشيت.</div>`;
+  if(!A.hasCls)h+=`<div class="warnbox">لعرض عدد الفصول وكثافتها اختار عمود الفصل (New_class) من الإعدادات ← ربط شيت المراحل.</div>`;
+  else{
+   const LL=A.limit,ncT=L.reduce((s,x)=>s+x.nc,0),remT=L.reduce((s,x)=>s+x.remaining,0),over=L.reduce((s,x)=>s+x.classes.filter(c=>c[1]>LL).length,0);
+   h+=`<h4 style="margin:18px 0 8px">كثافة الفصول والمتبقي <small class="mut">— المستهدف = الأكبر بين ${LL} وأعلى فصل كثافة، والمتبقي = المطلوب لرفع باقي الفصول للمستهدف</small></h4>
+   <div class="stats">${sc('عدد الفصول',ncT,'🏫','c5')}${sc('إجمالي المتبقي للوصول للمستهدف',remT,'🎯','c1')}${sc(`فصول أكثر من ${LL}`,over,'🔴',over?'c4':'c2')}</div>
+   <div class="twrap" style="max-height:360px"><table><thead><tr><th>المرحلة</th><th>عدد الفصول</th><th>أعلى كثافة</th><th>المستهدف</th><th>المتبقي للمستهدف</th><th>تقديمات جديدة</th><th>المتاح بعد التقديمات</th></tr></thead><tbody>${L.map(x=>x.nc?`<tr><td><b>${esc(x.label)}</b></td><td>${x.nc}</td><td><span class="avg ${x.top>LL?'hi':'ok'}">${x.top}</span> <small class="mut">${x.topNames.map(esc).join('، ')}</small></td><td>${x.target}</td><td><b>${x.remaining}</b></td><td>${x.apps}</td><td>${x.after<0?`<span class="avg hi">+${-x.after} فوق المستهدف</span>`:`<b>${x.after}</b>`}</td></tr>`:`<tr><td><b>${esc(x.label)}</b></td><td colspan="6" class="mut">لا توجد فصول في الشيت لهذه المرحلة${x.apps?` (تقديمات جديدة: ${x.apps})`:''}</td></tr>`).join('')}</tbody></table></div>
+   ${L.filter(x=>x.nc).map(x=>`<div class="clrow"><b>${esc(x.label)}</b><div class="chips" style="margin:0">${x.classes.map(([n,c])=>`<span class="cl ${c>LL?'hi':''}">${esc(n)}: <b>${c}</b></span>`).join('')}${x.noClass?`<span class="cl" title="صفوف مالهاش فصل في الشيت">بدون فصل: <b>${x.noClass}</b></span>`:''}</div></div>`).join('')}
+   <div class="mut" style="font-size:12px;margin-top:8px">مثال: فصلين 22 و24 ← المستهدف ${LL} ← المتبقي 3+1 = 4. وفصول 22 و23 و27 ← المستهدف 27 (أعلى من ${LL}) ← المتبقي 5+4 = 9. "المتاح بعد التقديمات" = المتبقي − التقديمات الجديدة (لو سالب يعني التقديمات هتعدي المستهدف). الأحمر = فصل أكثر من ${LL} طالب.</div>`;
+  }
+
  }else if(!A.err&&st.state!=='loading')h+=`<div class="empty">لا توجد بيانات بعد</div>`;
  h+='</details>';box.innerHTML=h;
  const cv=$('#enrCh',box);if(cv&&window.Chart){Chart.defaults.font.family='Cairo';
@@ -826,6 +846,8 @@ function sheetCard(){
  <div class="f full"><button class="btn out sm" onclick="shLoadCols()">🔄 تحميل الأعمدة من الشيت</button></div>
  <div class="f"><label>عمود المرحلة (المرحلة الجديدة)</label>${sel('sh_stage',C.stage)}</div>
  <div class="f"><label>عمود Division (القسم)</label>${sel('sh_div',C.division)}</div>
+ <div class="f"><label>عمود الفصل (New_class)</label>${sel('sh_cls',C.cls)}</div>
+ <div class="f"><label>حد الكثافة (المستهدف الأدنى للفصل)</label><input type="number" id="sh_lim" min="1" value="${+S.classLimit||25}"></div>
  <div class="f"><label>عمود اسم الطالب (اختياري — لتجاهل الصفوف الفاضية)</label>${sel('sh_name',C.name)}</div>
  <div class="f full"><label>جدول الترحيل (سطر لكل مرحلة: القديمة => الجديدة)</label><textarea id="sh_promo" rows="6" dir="ltr" style="text-align:left" placeholder="baby class => KG 1&#10;KG 1 => KG 2">${esc(promoList().map(p=>p[0]+' => '+p[1]).join('\n'))}</textarea><div class="hint">الحروف الكبيرة والصغيرة والمسافات مش فارقة. أي مرحلة مالهاش سطر بتتحسب زي ما هي. لو عمود المرحلة في الشيت هو المرحلة الجديدة أصلًا، امسح جدول الترحيل عشان ما يترحلش مرتين.</div></div></div>
  <div class="mfoot" style="margin-top:8px"><button class="btn" onclick="saveSheetCfg()">حفظ إعدادات الشيت</button></div></div>`;
@@ -835,7 +857,7 @@ async function saveSheetCfg(){
  const v=id=>($('#'+id)||{}).value||'';
  const promo=v('sh_promo').split('\n').map(l=>l.split(/=>|->|→/).map(x=>x.trim())).filter(p=>p.length>=2&&p[0]&&p[1]).map(p=>({from:p[0],to:p[1]}));
  try{
-  await saveSettings({sheetUrl:v('sh_url').trim(),sheetCols:{stage:v('sh_stage'),division:v('sh_div'),name:v('sh_name')},sheetColsSaved:true,promo});
+  await saveSettings({sheetUrl:v('sh_url').trim(),sheetCols:{stage:v('sh_stage'),division:v('sh_div'),cls:v('sh_cls'),name:v('sh_name')},sheetColsSaved:true,promo,classLimit:parseInt(v('sh_lim'))||25});
   enrSig='';if(S.sheetUrl!==loadedUrl){loadedUrl=S.sheetUrl;await loadSheet()}toast('تم الحفظ على Firebase ✔');renderSettings();
  }catch(e){toast('تعذر الحفظ: '+(e.code||'')+' '+(e.message||e))}
 }
@@ -942,6 +964,52 @@ async function saveImpCfg(){
  const impMap=v('im_map').split('\n').map(l=>l.split(/=>|->|→/).map(x=>x.trim())).filter(p=>p.length>=2&&p[0]&&p[1]).map(p=>({from:p[0],to:p[1]}));
  try{await saveSettings({levelMap,impMap,imp:{male:v('im_m').trim()||'M',female:v('im_f').trim()||'F',rel:v('im_rel').trim(),natId:v('im_nat').trim(),cc:v('im_cc').trim()}});toast('تم حفظ إعدادات الاستيراد على Firebase ✔')}
  catch(e){toast('تعذر الحفظ: '+(e.code||'')+' '+(e.message||e))}
+}
+
+/* =============== واتساب + جهات الاتصال vCard =============== */
+const waNum=v=>fmtPhone(v,impCfg().cc).replace(/\D/g,'');
+function waPick(id){
+ const a=apps.find(x=>x.id===id);if(!a)return;
+ const opts=[['أب',a.fatherPhone,waNum(a.fatherPhone)],['أم',a.motherPhone,waNum(a.motherPhone)]].filter(x=>x[2]);
+ if(!opts.length)return toast('مفيش رقم تليفون للأب أو الأم لهذا الطالب');
+ let saved='';try{saved=localStorage.getItem('adm_wa_msg')||''}catch(e){}
+ const o=modal(`<h3>💬 واتساب — ${esc(a.name)}<span class="x" onclick="closeM(this)">×</span></h3>
+ <p class="mut" style="margin-bottom:10px">اختار تكلم مين:</p>
+ <div style="display:flex;gap:10px;flex-wrap:wrap">${opts.map(([r,raw,n])=>`<button class="btn wa" style="flex:1;min-width:170px;padding:12px" onclick="waOpen('${n}')">💬 ${r}<br><small dir="ltr" style="opacity:.9">${esc(raw)}</small></button>`).join('')}</div>
+ <div class="f" style="margin-top:14px"><label>رسالة جاهزة (اختياري)</label><textarea id="wa_msg" rows="3" placeholder="اكتب نص يتفتح جاهز في المحادثة...">${esc(saved)}</textarea></div>`);
+ o.onmousedown=e=>{if(e.target===o)o.remove()};
+}
+function waOpen(num){const m=(($('#wa_msg')||{}).value||'').trim();try{localStorage.setItem('adm_wa_msg',m)}catch(e){}window.open('https://wa.me/'+num+(m?'?text='+encodeURIComponent(m):''),'_blank','noopener')}
+function vcardExport(){
+ const rows=applyF(baseRows()).slice().sort((x,y)=>(x.code||0)-(y.code||0));
+ if(!rows.length)return toast('لا يوجد طلاب للتصدير');
+ const o=modal(`<h3>📇 تصدير جهات اتصال (vCard)<span class="x" onclick="closeM(this)">×</span></h3>
+ <p style="margin-bottom:10px">هيتصدّر أرقام <b>${rows.length}</b> طالب (حسب الفلاتر الحالية) في ملف <b>.vcf</b> واحد تفتحه على التليفون أو Google Contacts.</p>
+ <div class="chk"><label><input type="checkbox" id="vc_f" checked>أرقام الآباء</label><label><input type="checkbox" id="vc_m">أرقام الأمهات</label></div>
+ <div class="g" style="margin-top:12px"><div class="f"><label>شكل اسم جهة الاتصال</label><select id="vc_fmt"><option value="1">أب محمد أحمد (1001)</option><option value="2">أب محمد أحمد</option><option value="3">محمد أحمد - أب</option></select></div>
+ <div class="f"><label>بادئة قبل الاسم (اختياري)</label><input id="vc_pre" placeholder="مثال: KG1"></div></div>
+ <div class="mfoot"><button class="btn out" onclick="closeM(this)">إلغاء</button><button class="btn" id="vc_go">تحميل الملف</button></div>`);
+ o.onmousedown=null;
+ $('#vc_go',o).onclick=()=>{
+  const wf=$('#vc_f',o).checked,wm=$('#vc_m',o).checked,fmt=$('#vc_fmt',o).value,pre=$('#vc_pre',o).value.trim();
+  if(!wf&&!wm)return toast('اختار أرقام الأب أو الأم');
+  const cc=impCfg().cc,esc_=s=>String(s??'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
+  let n=0,skip=0;const out=[];
+  rows.forEach(a=>{
+   const tel=[];if(wf)tel.push(['أب',fmtPhone(a.fatherPhone,cc)]);if(wm)tel.push(['أم',fmtPhone(a.motherPhone,cc)]);
+   const seen=new Set();let got=0;
+   tel.forEach(([rel,ph])=>{
+    if(!ph||seen.has(ph))return;seen.add(ph);got++;
+    const nm=fmt==='1'?`${rel} ${a.name} (${a.code})`:fmt==='2'?`${rel} ${a.name}`:`${a.name} - ${rel}`,fn=(pre?pre+' ':'')+nm;
+    out.push(['BEGIN:VCARD','VERSION:3.0','FN:'+esc_(fn),'N:;'+esc_(fn)+';;;','TEL;TYPE=CELL:'+ph,'NOTE:'+esc_(['كود '+a.code,a.stage,a.section].filter(Boolean).join(' | ')),'END:VCARD'].join('\r\n'));n++;
+   });
+   if(!got)skip++;
+  });
+  if(!n)return toast('مفيش أرقام مسجلة للطلاب دول');
+  const blob=new Blob([out.join('\r\n')+'\r\n'],{type:'text/vcard;charset=utf-8'}),l=document.createElement('a');
+  l.href=URL.createObjectURL(blob);l.download='contacts_'+new Date().toISOString().slice(0,10)+'.vcf';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(l.href),2000);
+  o.remove();toast(`تم تصدير ${n} جهة اتصال${skip?` — ${skip} طالب بدون رقم`:''} ✔`);
+ };
 }
 
 /* =============== وحدة التحكم =============== */

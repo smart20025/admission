@@ -119,6 +119,7 @@ body.locked #login{display:flex}
 #lg_err{color:var(--bad);font-size:13px;min-height:20px;margin-top:10px;font-weight:700}
 details.enr>summary{cursor:pointer;font-weight:800;color:var(--navy);font-size:16.5px;list-style:none;margin-bottom:10px}details.enr>summary::-webkit-details-marker{display:none}
 details.enr>summary:before{content:'▾';margin-left:8px;color:var(--teal)}details.enr:not([open])>summary:before{content:'◂'}
+.enrchart{position:relative;height:460px;margin:14px 0 18px;background:#fbfcfe;border:1px solid var(--bd);border-radius:14px;padding:10px 14px}
 .warnbox{background:var(--warnbg);color:#8a5204;border-radius:11px;padding:9px 14px;margin-top:8px;font-weight:600}
 .stg td{background:#f1f6fb!important;font-weight:700}.clrow{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--bd)}.clrow>b{min-width:110px;color:var(--navy);padding-top:4px}
 .cl{background:#eef3f9;color:#2b3b55;padding:4px 12px;border-radius:9px;font-weight:600;border:1.5px solid transparent}
@@ -312,11 +313,11 @@ const saveSettings=async o=>{Object.assign(S,o);await db.doc('settings/main').se
 function buildNav(){$('#nav').innerHTML=Object.entries(TABS).map(([k,[t,i]])=>`<a data-t="${k}" onclick="go('${k}')"><i>${i}</i>${t}</a>`).join('')}
 function go(t){curTab=t;$$('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===t));$('#pgTitle').textContent=TABS[t][0];t==='control'?buildControl():buildTab()}
 function buildTab(){
- $('#main').innerHTML=`<div class="head"><h2>${TABS[curTab][0]}</h2>${curTab==='apps'?'<button class="btn" onclick="editApp()">+ إضافة تقديم جديد</button>':''}</div>
+ $('#main').innerHTML=`<div class="head"><h2>${TABS[curTab][0]}</h2>${curTab==='apps'?'<button class="btn" onclick="editApp()">+ إضافة تقديم جديد</button>':''}${curTab==='students'?'<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="incompleteDocs()">📑 ورق غير مكتمل</button><button class="btn" onclick="missingPhotos()">🖼 صور ناقصة</button></div>':''}</div>
  <div id="stats" class="stats"></div>
  ${curTab==='apps'?'<div id="enr"></div>':''}
  <div class="card"><div class="fbar" id="fbar"></div>
- <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button><button class="btn out" onclick="vcardExport()">📇 جهات الاتصال vCard</button>${curTab==='students'?'<button class="btn gold" onclick="importExport()">📤 ملف استيراد الطلاب</button><button class="btn orange" onclick="incompleteDocs()">📑 ورق غير مكتمل</button><button class="btn orange" onclick="missingPhotos()">🖼 صور ناقصة</button>':''}${curTab==='apps'?'<button class="btn navy" onclick="appsReport()">📊 تقرير التقديمات الجديدة</button>':''}</div>
+ <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button><button class="btn out" onclick="vcardExport()">📇 جهات الاتصال vCard</button>${curTab==='students'?'<button class="btn gold" onclick="importExport()">📤 ملف استيراد الطلاب</button>':''}${curTab==='apps'?'<button class="btn navy" onclick="appsReport()">📊 تقرير التقديمات الجديدة</button>':''}</div>
  <div id="tbl" class="twrap"></div><div id="pager" class="pager"></div></div>`;
  buildFilters();refresh();
 }
@@ -803,6 +804,16 @@ function enrAgg(){
  });
  return{list,err,unm:[...unm],limit,hasCls:!!C.cls,excN};
 }
+/* أرقام واضحة وكبيرة على الأعمدة: رقم كل قسم جوه الجزء بتاعه + الإجمالي فوق العمود */
+const enrLabels={id:'enrLabels',afterDatasetsDraw(ch){
+ const ctx=ch.ctx;ctx.save();ctx.textAlign='center';
+ ctx.font='800 16px Cairo, Tahoma, sans-serif';ctx.textBaseline='middle';ctx.fillStyle='#fff';
+ ch.data.datasets.forEach((ds,i)=>{const m=ch.getDatasetMeta(i);if(m.hidden)return;m.data.forEach((bar,j)=>{const v=ds.data[j];if(!v)return;if(Math.abs(bar.base-bar.y)<20)return;ctx.fillText(v,bar.x,(bar.y+bar.base)/2)})});
+ ctx.font='800 19px Cairo, Tahoma, sans-serif';ctx.textBaseline='bottom';ctx.fillStyle='#14305c';
+ for(let j=0;j<ch.data.labels.length;j++){let top=Infinity,sum=0,x=null;
+  ch.data.datasets.forEach((ds,i)=>{const m=ch.getDatasetMeta(i);if(m.hidden)return;const bar=m.data[j],v=ds.data[j]||0;sum+=v;if(bar&&v){x=bar.x;top=Math.min(top,bar.y)}});
+  if(sum&&x!==null)ctx.fillText(sum,x,top-5)}
+ ctx.restore()}};
 function renderEnroll(){
  const box=$('#enr');if(!box)return;
  const A=enrAgg();const sig=JSON.stringify([A,sheetStat.state,sheetStat.msg]);
@@ -822,14 +833,14 @@ function renderEnroll(){
   const LL=A.limit,H=A.hasCls,ncT=L.reduce((s,x)=>s+x.nc,0),remT=L.reduce((s,x)=>s+x.remaining,0),over=L.reduce((s,x)=>s+x.classes.filter(c=>c[1]>LL).length,0);
   h+=`<div class="stats" style="margin-top:12px">${sc('إجمالي الطلاب المتوقع',tot,'👥','c1')}${sc('من الشيت',sh,'📄','c5')}${sc('تقديمات جديدة',ap,'📝','c2')}${sc('المراحل',L.length,'🏷️','c6')}${sc('الأقسام',dset.length,'🧩','c3')}${H?sc('عدد الفصول',ncT,'🏫','c5')+sc('إجمالي المتبقي للمستهدف',remT,'🎯','c1')+sc(`فصول أكثر من ${LL}`,over,'🔴',over?'c4':'c2'):''}</div>
   ${A.excN?`<div class="mut" style="font-size:12.5px;margin-bottom:8px">🎓 تم استبعاد <b>${A.excN}</b> طالب من الخريجين (${esc((S.gradStages||[]).join('، '))}) من الأعداد.</div>`:''}
-  <div class="cgrid" style="grid-template-columns:minmax(300px,.8fr) minmax(520px,2fr)"><div><canvas id="enrCh" style="max-height:340px"></canvas></div>
+  <div class="enrchart"><canvas id="enrCh"></canvas></div><div>
   <div class="twrap" style="max-height:440px"><table><thead><tr><th>المرحلة</th><th>القسم (Division)</th><th>من الشيت</th><th>تقديمات جديدة</th><th>الإجمالي</th>${H?'<th>عدد الفصول</th><th>أعلى كثافة</th><th>المستهدف</th><th>المتبقي للمستهدف</th><th>المتاح بعد التقديمات</th>':''}</tr></thead><tbody>${L.map(x=>`<tr class="stg"><td><b>${esc(x.label)}</b>${x.unmapped?' <span class="bdg b-warn">بدون ترحيل</span>':''}</td><td class="mut">إجمالي المرحلة</td><td><b>${x.sheet}</b></td><td><b>${x.apps}</b></td><td><b>${x.total}</b></td>${H?(x.nc?`<td><b>${x.nc}</b></td><td><span class="avg ${x.top>LL?'hi':'ok'}">${x.top}</span> <small class="mut">${x.topNames.map(esc).join('، ')}</small></td><td>${x.target}</td><td><b>${x.remaining}</b></td><td>${x.after<0?`<span class="avg hi">+${-x.after} فوق المستهدف</span>`:`<b>${x.after}</b>`}</td>`:'<td colspan="5" class="mut">لا توجد فصول في الشيت لهذه المرحلة</td>'):''}</tr>${x.divs.map(d=>`<tr><td></td><td>${esc(d.label)}</td><td>${d.sheet}</td><td>${d.apps}</td><td>${d.total}</td>${H?'<td colspan="5"></td>':''}</tr>`).join('')}`).join('')}<tr class="stg"><td><b>الإجمالي الكلي</b></td><td></td><td><b>${sh}</b></td><td><b>${ap}</b></td><td><b>${tot}</b></td>${H?`<td><b>${ncT}</b></td><td></td><td></td><td><b>${remT}</b></td><td></td>`:''}</tr></tbody></table></div></div>
   ${!H?`<div class="warnbox">لعرض عدد الفصول وكثافتها اختار عمود الفصل (New_class) من الإعدادات ← ربط شيت المراحل.</div>`:''}
   <div class="mut" style="font-size:12px;margin-top:8px">القسم في التقديمات الجديدة = Division في الشيت. التقديمات المحسوبة: غير المسحوبة وغير المرفوضة، وبتتضاف تلقائيًا على مرحلة وقسم الطالب. المستهدف = الأكبر بين ${LL} وأعلى فصل كثافة، والمتبقي = مجموع (المستهدف − عدد كل فصل). "المتاح بعد التقديمات" = المتبقي − التقديمات الجديدة. الأحمر = أكثر من ${LL} طالب.</div>`;
  }else if(!A.err&&st.state!=='loading')h+=`<div class="empty">لا توجد بيانات بعد</div>`;
  h+='</details>';box.innerHTML=h;
  const cv=$('#enrCh',box);if(cv&&window.Chart){Chart.defaults.font.family='Cairo';
-  enrChart=new Chart(cv,{type:'bar',data:{labels:L.map(x=>x.label),datasets:dset.map((dl,i)=>({label:dl,data:L.map(x=>{const d=x.divs.find(e=>nrm(e.label)===nrm(dl));return d?d.total:0}),backgroundColor:PAL[i%PAL.length],borderRadius:4}))},options:{plugins:{legend:{display:true}},scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,ticks:{precision:0}}}}});}
+  enrChart=new Chart(cv,{type:'bar',data:{labels:L.map(x=>x.label),datasets:dset.map((dl,i)=>({label:dl,data:L.map(x=>{const d=x.divs.find(e=>nrm(e.label)===nrm(dl));return d?d.total:0}),backgroundColor:PAL[i%PAL.length],borderRadius:4}))},options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:26}},plugins:{legend:{display:true,labels:{font:{size:15,weight:'700'},padding:16}},tooltip:{titleFont:{size:14},bodyFont:{size:14}}},scales:{x:{stacked:true,ticks:{font:{size:15,weight:'700'}},grid:{display:false}},y:{stacked:true,beginAtZero:true,grace:'8%',ticks:{precision:0,font:{size:14}}}}},plugins:[enrLabels]});}
 }
 function enrReload(){enrSig='';loadSheet()}
 

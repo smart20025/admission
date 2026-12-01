@@ -167,7 +167,7 @@ const todayStr=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toI
 /* =============== الحالة والإعدادات الافتراضية =============== */
 const DEF={schoolName:'المدرسة',logo:'',sheetUrl:'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8DqxgPcoCGJYjqnmkwmBctLesO1jzcQveDthxQWTyc0s7lgXYTunKcxuWX6-eUepBQlpBmzuWCikd/pubhtml?gid=1941064716&single=true',sheetCols:{},sheetColsSaved:false,promo:[['baby class','KG 1'],['KG 1','KG 2']],startCode:1001,refDate:'2026-10-01',
  paidValue:'تم السداد',activePay:['تم السداد','استثناء'],withdrawValue:'سحب',
- stages:[],sections:[],langs:[],districts:[],addresses:[],levels:['ضعيف','مقبول','متوسط','ممتاز'],religions:['مسلم','مسيحي'],levelMap:[],impMap:[],imp:{},
+ stages:[],sections:[],langs:[],districts:[],addresses:[],levels:['ضعيف','مقبول','متوسط','ممتاز'],religions:['مسلم','مسيحي'],gradStages:['Sec 3'],levelMap:[],impMap:[],imp:{},
  documents:['صور شخصية','شهادة ميلاد','شهادة تأمين صحي','استمارة نجاح'],
  admStatuses:['قبول','رفض','استثناء','ملاحظة'],payStatuses:['لم يتم السداد','تم السداد','استثناء','سحب'],subjects:{}};
 let db,apps=[],S=JSON.parse(JSON.stringify(DEF)),nextCode=null,curTab='apps',sub='an',subjStage='',formPhoto;
@@ -316,7 +316,7 @@ function buildTab(){
  <div id="stats" class="stats"></div>
  ${curTab==='apps'?'<div id="enr"></div>':''}
  <div class="card"><div class="fbar" id="fbar"></div>
- <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button><button class="btn out" onclick="vcardExport()">📇 جهات الاتصال vCard</button>${curTab==='students'?'<button class="btn gold" onclick="importExport()">📤 ملف استيراد الطلاب</button>':''}</div>
+ <div class="tbar"><button class="btn out" onclick="clearF()">مسح الفلاتر</button><span class="mut" id="cnt"></span><span class="sp"></span><button class="btn out" onclick="pick('print')">🖨 طباعة</button><button class="btn out" onclick="pick('xlsx')">📥 تصدير Excel</button><button class="btn out" onclick="vcardExport()">📇 جهات الاتصال vCard</button>${curTab==='students'?'<button class="btn gold" onclick="importExport()">📤 ملف استيراد الطلاب</button><button class="btn orange" onclick="incompleteDocs()">📑 ورق غير مكتمل</button><button class="btn orange" onclick="missingPhotos()">🖼 صور ناقصة</button>':''}${curTab==='apps'?'<button class="btn navy" onclick="appsReport()">📊 تقرير التقديمات الجديدة</button>':''}</div>
  <div id="tbl" class="twrap"></div><div id="pager" class="pager"></div></div>`;
  buildFilters();refresh();
 }
@@ -774,7 +774,8 @@ function promote(v){
 }
 const natCmp=(a,b)=>String(a).localeCompare(String(b),'en',{numeric:true,sensitivity:'base'});
 function enrAgg(){
- const C=effCols(),M=new Map(),unm=new Set(),limit=+S.classLimit||25;
+ const C=effCols(),M=new Map(),unm=new Set(),limit=+S.classLimit||25;let excN=0;
+ const isGrad=v=>(S.gradStages||[]).some(g=>g&&promoRe(g).test(v));
  const NO='بدون قسم';
  const get=(stage,div)=>{const k=nrm(stage);if(!M.has(k))M.set(k,{label:stage,unmapped:false,divs:new Map(),classes:new Map(),noClass:0});const g=M.get(k);
   const dk=nrm(div||NO);if(!g.divs.has(dk))g.divs.set(dk,{label:div||NO,sheet:0,apps:0});return{g,d:g.divs.get(dk)}};
@@ -783,6 +784,7 @@ function enrAgg(){
   if(!C.stage)err='اختار عمود المرحلة من الإعدادات';
   else sheetRows.forEach(r=>{
    const st=String(r[C.stage]??'').trim();if(!st)return;if(C.name&&!String(r[C.name]??'').trim())return;
+   if(isGrad(st)){excN++;return}
    const p=promote(st),x=get(p.v,C.division?String(r[C.division]??'').trim():'');
    if(!p.hit){x.g.unmapped=true;unm.add(st)}x.d.sheet++;
    if(C.cls){const cl=String(r[C.cls]??'').trim();if(cl){const cn=promote(cl).v;x.g.classes.set(cn,(x.g.classes.get(cn)||0)+1)}else x.g.noClass++}
@@ -799,7 +801,7 @@ function enrAgg(){
   return{label:g.label,unmapped:g.unmapped,divs,sheet:divs.reduce((s,d)=>s+d.sheet,0),apps:apps_,total:divs.reduce((s,d)=>s+d.total,0),
    classes:cl,nc,top,topNames:nc?cl.filter(x=>x[1]===top).map(x=>x[0]):[],target,remaining,after:nc?remaining-apps_:null,noClass:g.noClass};
  });
- return{list,err,unm:[...unm],limit,hasCls:!!C.cls};
+ return{list,err,unm:[...unm],limit,hasCls:!!C.cls,excN};
 }
 function renderEnroll(){
  const box=$('#enr');if(!box)return;
@@ -817,20 +819,13 @@ function renderEnroll(){
  if(A.err)h+=`<div class="empty">${esc(A.err)}</div>`;
  if(A.unm.length)h+=`<div class="warnbox">⚠ مراحل في الشيت مفيش لها ترحيل (اتحسبت زي ما هي): <b>${A.unm.map(esc).join('، ')}</b> — أضفها في الإعدادات ← جدول الترحيل.</div>`;
  if(L.length){
-  h+=`<div class="stats" style="margin-top:12px">${sc('إجمالي الطلاب المتوقع',tot,'👥','c1')}${sc('من الشيت',sh,'📄','c5')}${sc('تقديمات جديدة',ap,'📝','c2')}${sc('المراحل',L.length,'🏷️','c6')}${sc('الأقسام',dset.length,'🧩','c3')}</div>
-  <div class="cgrid" style="grid-template-columns:minmax(320px,1fr) minmax(360px,1.2fr)"><div><canvas id="enrCh" style="max-height:340px"></canvas></div>
-  <div class="twrap" style="max-height:380px"><table><thead><tr><th>المرحلة</th><th>القسم (Division)</th><th>من الشيت</th><th>تقديمات جديدة</th><th>الإجمالي</th></tr></thead><tbody>${L.map(x=>`<tr class="stg"><td><b>${esc(x.label)}</b>${x.unmapped?' <span class="bdg b-warn">بدون ترحيل</span>':''}</td><td class="mut">إجمالي المرحلة</td><td><b>${x.sheet}</b></td><td><b>${x.apps}</b></td><td><b>${x.total}</b></td></tr>${x.divs.map(d=>`<tr><td></td><td>${esc(d.label)}</td><td>${d.sheet}</td><td>${d.apps}</td><td>${d.total}</td></tr>`).join('')}`).join('')}<tr class="stg"><td><b>الإجمالي الكلي</b></td><td></td><td><b>${sh}</b></td><td><b>${ap}</b></td><td><b>${tot}</b></td></tr></tbody></table></div></div>
-  <div class="mut" style="font-size:12px;margin-top:8px">القسم في التقديمات الجديدة = Division في الشيت. التقديمات المحسوبة: غير المسحوبة وغير المرفوضة، وبتتضاف تلقائيًا على مرحلة وقسم الطالب. لازم اسم القسم في الإعدادات يطابق اسمه في الشيت.</div>`;
-  if(!A.hasCls)h+=`<div class="warnbox">لعرض عدد الفصول وكثافتها اختار عمود الفصل (New_class) من الإعدادات ← ربط شيت المراحل.</div>`;
-  else{
-   const LL=A.limit,ncT=L.reduce((s,x)=>s+x.nc,0),remT=L.reduce((s,x)=>s+x.remaining,0),over=L.reduce((s,x)=>s+x.classes.filter(c=>c[1]>LL).length,0);
-   h+=`<h4 style="margin:18px 0 8px">كثافة الفصول والمتبقي <small class="mut">— المستهدف = الأكبر بين ${LL} وأعلى فصل كثافة، والمتبقي = المطلوب لرفع باقي الفصول للمستهدف</small></h4>
-   <div class="stats">${sc('عدد الفصول',ncT,'🏫','c5')}${sc('إجمالي المتبقي للوصول للمستهدف',remT,'🎯','c1')}${sc(`فصول أكثر من ${LL}`,over,'🔴',over?'c4':'c2')}</div>
-   <div class="twrap" style="max-height:360px"><table><thead><tr><th>المرحلة</th><th>عدد الفصول</th><th>أعلى كثافة</th><th>المستهدف</th><th>المتبقي للمستهدف</th><th>تقديمات جديدة</th><th>المتاح بعد التقديمات</th></tr></thead><tbody>${L.map(x=>x.nc?`<tr><td><b>${esc(x.label)}</b></td><td>${x.nc}</td><td><span class="avg ${x.top>LL?'hi':'ok'}">${x.top}</span> <small class="mut">${x.topNames.map(esc).join('، ')}</small></td><td>${x.target}</td><td><b>${x.remaining}</b></td><td>${x.apps}</td><td>${x.after<0?`<span class="avg hi">+${-x.after} فوق المستهدف</span>`:`<b>${x.after}</b>`}</td></tr>`:`<tr><td><b>${esc(x.label)}</b></td><td colspan="6" class="mut">لا توجد فصول في الشيت لهذه المرحلة${x.apps?` (تقديمات جديدة: ${x.apps})`:''}</td></tr>`).join('')}</tbody></table></div>
-   ${L.filter(x=>x.nc).map(x=>`<div class="clrow"><b>${esc(x.label)}</b><div class="chips" style="margin:0">${x.classes.map(([n,c])=>`<span class="cl ${c>LL?'hi':''}">${esc(n)}: <b>${c}</b></span>`).join('')}${x.noClass?`<span class="cl" title="صفوف مالهاش فصل في الشيت">بدون فصل: <b>${x.noClass}</b></span>`:''}</div></div>`).join('')}
-   <div class="mut" style="font-size:12px;margin-top:8px">مثال: فصلين 22 و24 ← المستهدف ${LL} ← المتبقي 3+1 = 4. وفصول 22 و23 و27 ← المستهدف 27 (أعلى من ${LL}) ← المتبقي 5+4 = 9. "المتاح بعد التقديمات" = المتبقي − التقديمات الجديدة (لو سالب يعني التقديمات هتعدي المستهدف). الأحمر = فصل أكثر من ${LL} طالب.</div>`;
-  }
-
+  const LL=A.limit,H=A.hasCls,ncT=L.reduce((s,x)=>s+x.nc,0),remT=L.reduce((s,x)=>s+x.remaining,0),over=L.reduce((s,x)=>s+x.classes.filter(c=>c[1]>LL).length,0);
+  h+=`<div class="stats" style="margin-top:12px">${sc('إجمالي الطلاب المتوقع',tot,'👥','c1')}${sc('من الشيت',sh,'📄','c5')}${sc('تقديمات جديدة',ap,'📝','c2')}${sc('المراحل',L.length,'🏷️','c6')}${sc('الأقسام',dset.length,'🧩','c3')}${H?sc('عدد الفصول',ncT,'🏫','c5')+sc('إجمالي المتبقي للمستهدف',remT,'🎯','c1')+sc(`فصول أكثر من ${LL}`,over,'🔴',over?'c4':'c2'):''}</div>
+  ${A.excN?`<div class="mut" style="font-size:12.5px;margin-bottom:8px">🎓 تم استبعاد <b>${A.excN}</b> طالب من الخريجين (${esc((S.gradStages||[]).join('، '))}) من الأعداد.</div>`:''}
+  <div class="cgrid" style="grid-template-columns:minmax(300px,.8fr) minmax(520px,2fr)"><div><canvas id="enrCh" style="max-height:340px"></canvas></div>
+  <div class="twrap" style="max-height:440px"><table><thead><tr><th>المرحلة</th><th>القسم (Division)</th><th>من الشيت</th><th>تقديمات جديدة</th><th>الإجمالي</th>${H?'<th>عدد الفصول</th><th>أعلى كثافة</th><th>المستهدف</th><th>المتبقي للمستهدف</th><th>المتاح بعد التقديمات</th>':''}</tr></thead><tbody>${L.map(x=>`<tr class="stg"><td><b>${esc(x.label)}</b>${x.unmapped?' <span class="bdg b-warn">بدون ترحيل</span>':''}</td><td class="mut">إجمالي المرحلة</td><td><b>${x.sheet}</b></td><td><b>${x.apps}</b></td><td><b>${x.total}</b></td>${H?(x.nc?`<td><b>${x.nc}</b></td><td><span class="avg ${x.top>LL?'hi':'ok'}">${x.top}</span> <small class="mut">${x.topNames.map(esc).join('، ')}</small></td><td>${x.target}</td><td><b>${x.remaining}</b></td><td>${x.after<0?`<span class="avg hi">+${-x.after} فوق المستهدف</span>`:`<b>${x.after}</b>`}</td>`:'<td colspan="5" class="mut">لا توجد فصول في الشيت لهذه المرحلة</td>'):''}</tr>${x.divs.map(d=>`<tr><td></td><td>${esc(d.label)}</td><td>${d.sheet}</td><td>${d.apps}</td><td>${d.total}</td>${H?'<td colspan="5"></td>':''}</tr>`).join('')}`).join('')}<tr class="stg"><td><b>الإجمالي الكلي</b></td><td></td><td><b>${sh}</b></td><td><b>${ap}</b></td><td><b>${tot}</b></td>${H?`<td><b>${ncT}</b></td><td></td><td></td><td><b>${remT}</b></td><td></td>`:''}</tr></tbody></table></div></div>
+  ${!H?`<div class="warnbox">لعرض عدد الفصول وكثافتها اختار عمود الفصل (New_class) من الإعدادات ← ربط شيت المراحل.</div>`:''}
+  <div class="mut" style="font-size:12px;margin-top:8px">القسم في التقديمات الجديدة = Division في الشيت. التقديمات المحسوبة: غير المسحوبة وغير المرفوضة، وبتتضاف تلقائيًا على مرحلة وقسم الطالب. المستهدف = الأكبر بين ${LL} وأعلى فصل كثافة، والمتبقي = مجموع (المستهدف − عدد كل فصل). "المتاح بعد التقديمات" = المتبقي − التقديمات الجديدة. الأحمر = أكثر من ${LL} طالب.</div>`;
  }else if(!A.err&&st.state!=='loading')h+=`<div class="empty">لا توجد بيانات بعد</div>`;
  h+='</details>';box.innerHTML=h;
  const cv=$('#enrCh',box);if(cv&&window.Chart){Chart.defaults.font.family='Cairo';
@@ -1012,6 +1007,70 @@ function vcardExport(){
  };
 }
 
+/* =============== تقارير: ورق ناقص / صور ناقصة / تقرير التقديمات الجديدة =============== */
+const missDocs=a=>S.documents.filter(d=>!(a.docs&&a.docs[d]));
+let lastRep=null;
+function showReport(title,sub,heads,rows,o={}){
+ lastRep={title,sub,heads,rows,num:!!o.acts};
+ modal(`<h3>${esc(title)}<span class="x" onclick="closeM(this)">×</span></h3>
+ <p class="mut" style="margin-bottom:8px">${esc(sub)}</p>${o.chips||''}
+ <div class="twrap" style="max-height:56vh"><table><thead><tr>${heads.map(h=>`<th>${esc(h)}</th>`).join('')}${o.acts?'<th>إجراءات</th>':''}</tr></thead><tbody>${rows.map(r=>`<tr class="${r.b?'stg':''}">${r.cells.map(c=>`<td>${esc(c)}</td>`).join('')}${o.acts?`<td><div class="acts"><button class="btn sm wa" onclick="waPick('${r.id}')" title="واتساب">💬</button><button class="btn sm navy" onclick="editApp('${r.id}')">تعديل</button></div></td>`:''}</tr>`).join('')}</tbody></table></div>
+ <div class="mfoot"><button class="btn out" onclick="closeM(this)">إغلاق</button><button class="btn out" onclick="repXlsx()">📥 Excel</button><button class="btn" onclick="repPrint()">🖨 طباعة</button></div>`,'w');
+}
+function repPrint(){
+ const R=lastRep;if(!R)return;const w=window.open('','_blank');if(!w)return toast('اسمح بالنوافذ المنبثقة للطباعة');
+ w.document.write(`<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(R.title)}</title><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet"><style>@page{size:A4 landscape;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Cairo,Tahoma,Arial,sans-serif;color:#111}.hd{display:flex;align-items:center;gap:12px;border-bottom:1px solid #94a3b8;padding-bottom:6px;margin-bottom:8px}.hd img{max-height:16mm;max-width:34mm;object-fit:contain}h2{margin:0;color:#14305c;font-size:17px}.m{color:#555;font-size:12px;margin-top:3px}table{border-collapse:collapse;width:100%;font-size:11.5px}th,td{border:1px solid #9aa7ba;padding:4px 7px;text-align:right}th{background:#14305c;color:#fff}tr.b td{background:#e8eef6;font-weight:800}tr{page-break-inside:avoid}</style></head><body>
+ <div class="hd">${S.logo?`<img src="${S.logo}">`:''}<div><h2>${esc(S.schoolName)} — ${esc(R.title)}</h2><div class="m">${new Date().toLocaleDateString('ar-EG')} — ${esc(R.sub)}</div></div></div>
+ <table><thead><tr>${R.num?'<th>م</th>':''}${R.heads.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${R.rows.map((r,i)=>`<tr class="${r.b?'b':''}">${R.num?`<td>${i+1}</td>`:''}${r.cells.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`);
+ w.document.close();setTimeout(()=>w.print(),600);
+}
+function repXlsx(){
+ const R=lastRep;if(!R)return;
+ const ws=XLSX.utils.aoa_to_sheet([R.heads,...R.rows.map(r=>r.cells.map(c=>c===undefined||c===null?'':c))]);
+ ws['!cols']=R.heads.map(h=>({wch:Math.max(12,String(h).length+4)}));
+ const wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};XLSX.utils.book_append_sheet(wb,ws,'التقرير');
+ XLSX.writeFile(wb,`${R.title}_${new Date().toISOString().slice(0,10)}.xlsx`);toast('تم تصدير الملف ✔');
+}
+function incompleteDocs(){
+ if(!S.documents.length)return toast('أضف الأوراق المطلوبة من الإعدادات الأول');
+ const base=applyF(baseRows()),rows=base.filter(a=>missDocs(a).length).sort((x,y)=>(x.code||0)-(y.code||0));
+ if(!rows.length)return toast('كل الطلاب الظاهرين ورقهم مكتمل ✔');
+ const chips=`<div class="chips">${S.documents.map(d=>[d,rows.filter(a=>!(a.docs&&a.docs[d])).length]).filter(x=>x[1]).map(([d,n])=>`<span class="chip">${esc(d)}: <b style="color:inherit;cursor:default">${n}</b></span>`).join('')}</div>`;
+ showReport('ورق غير مكتمل',`${rows.length} طالب ورقهم غير مكتمل من ${base.length}${filterSummary()?' — '+filterSummary():''}`,
+  ['الكود','اسم الطالب','المرحلة','القسم','الأوراق الناقصة','عدد الناقص','تليفون الأب','تليفون الأم'],
+  rows.map(a=>({id:a.id,cells:[a.code,a.name||'',a.stage||'',a.section||'',missDocs(a).join('، '),missDocs(a).length,a.fatherPhone||'',a.motherPhone||'']})),{acts:1,chips});
+}
+function missingPhotos(){
+ const base=applyF(baseRows()),rows=base.filter(a=>!a.hasPhoto).sort((x,y)=>(x.code||0)-(y.code||0));
+ if(!rows.length)return toast('كل الطلاب الظاهرين عندهم صور ✔');
+ showReport('صور ناقصة',`${rows.length} طالب بدون صورة من ${base.length}${filterSummary()?' — '+filterSummary():''}`,
+  ['الكود','اسم الطالب','المرحلة','القسم','تليفون الأب','تليفون الأم'],
+  rows.map(a=>({id:a.id,cells:[a.code,a.name||'',a.stage||'',a.section||'',a.fatherPhone||'',a.motherPhone||'']})),{acts:1});
+}
+function appsReport(){
+ const reg=apps.filter(a=>!isWd(a));
+ if(!reg.length)return toast('لا توجد تقديمات مسجلة');
+ const sts=[...S.admStatuses],kf=a=>(a.admStatus&&sts.includes(a.admStatus))?a.admStatus:'غير محدد';
+ const keys=reg.some(a=>kf(a)==='غير محدد')?[...sts,'غير محدد']:sts;
+ const M=new Map();
+ reg.forEach(a=>{
+  const sk=nrm(a.stage||'بدون مرحلة'),g=M.get(sk)||{label:a.stage||'بدون مرحلة',secs:new Map()};M.set(sk,g);
+  const dk=nrm(a.section||'بدون قسم'),d=g.secs.get(dk)||{label:a.section||'بدون قسم',n:0,st:{}};g.secs.set(dk,d);
+  d.n++;d.st[kf(a)]=(d.st[kf(a)]||0)+1;
+ });
+ const so=(S.stages||[]).map(nrm),co=(S.sections||[]).map(nrm),ix=(arr,l)=>{const i=arr.indexOf(nrm(l));return i<0?999:i};
+ const rows=[],tot={n:0,st:{}};
+ [...M.values()].sort((a,b)=>ix(so,a.label)-ix(so,b.label)||natCmp(a.label,b.label)).forEach(g=>{
+  const secs=[...g.secs.values()].sort((a,b)=>ix(co,a.label)-ix(co,b.label)||natCmp(a.label,b.label));
+  const n=secs.reduce((s,d)=>s+d.n,0),st={};secs.forEach(d=>keys.forEach(k=>st[k]=(st[k]||0)+(d.st[k]||0)));
+  rows.push({b:true,cells:[g.label,'إجمالي المرحلة',n,...keys.map(k=>st[k]||0)]});
+  secs.forEach(d=>rows.push({cells:['',d.label,d.n,...keys.map(k=>d.st[k]||0)]}));
+  tot.n+=n;keys.forEach(k=>tot.st[k]=(tot.st[k]||0)+(st[k]||0));
+ });
+ rows.push({b:true,cells:['الإجمالي الكلي','',tot.n,...keys.map(k=>tot.st[k]||0)]});
+ showReport('تقرير التقديمات الجديدة',`التقديمات المسجلة في النظام فقط (بدون الشيت وبدون المسحوبين) — الإجمالي ${reg.length}`,['المرحلة','القسم','العدد',...keys],rows);
+}
+
 /* =============== وحدة التحكم =============== */
 function buildControl(){
  $('#main').innerHTML=`<div class="head"><h2>وحدة التحكم</h2></div><div class="sub"><button id="sbAn" onclick="setSub('an')">📈 تحليل البيانات</button><button id="sbSet" onclick="setSub('set')">⚙️ الإعدادات</button></div><div id="ctl"></div>`;
@@ -1043,7 +1102,7 @@ function renderSettings(){
   <div class="f"><label>حالة "السحب" (ينقل الملف إلى ملفات السحب)</label>${sel(S.withdrawValue,"saveSettings({withdrawValue:this.value}).then(()=>toast('تم الحفظ'))")}</div>
   <div class="f full"><label>الحالات التي تُظهر الطالب في رصد التقديمات وشؤون الطلاب</label><div class="chk">${S.payStatuses.map(x=>`<label><input type="checkbox" ${S.activePay.includes(x)?'checked':''} onchange="togActive(this.dataset.n,this.checked)" data-n="${esc(x)}">${esc(x)}</label>`).join('')}</div></div>
  </div></div>
- <div class="sgrid">${listEd('stages','المراحل')}${listEd('sections','الأقسام')}${listEd('langs','اللغات الأجنبية الثانية')}${listEd('levels','مستويات الطالب')}${listEd('religions','الديانات')}${listEd('districts','الولايات التعليمية')}${listEd('addresses','العناوين (المناطق)')}${listEd('documents','الأوراق المطلوبة')}${listEd('admStatuses','حالات القبول')}${listEd('payStatuses','حالات سداد المصروفات')}</div>
+ <div class="sgrid">${listEd('stages','المراحل')}${listEd('sections','الأقسام')}${listEd('langs','اللغات الأجنبية الثانية')}${listEd('levels','مستويات الطالب')}${listEd('religions','الديانات')}${listEd('gradStages','المراحل المستبعدة من الأعداد (الخريجين) — اسمها زي ما هو في الشيت')}${listEd('districts','الولايات التعليمية')}${listEd('addresses','العناوين (المناطق)')}${listEd('documents','الأوراق المطلوبة')}${listEd('admStatuses','حالات القبول')}${listEd('payStatuses','حالات سداد المصروفات')}</div>
  <div class="card"><h4>مواد الرصد لكل مرحلة</h4>
   ${S.stages.length?`<div class="addrow" style="margin-bottom:12px;max-width:340px"><select onchange="subjStage=this.value;renderSettings()" style="border:1.5px solid var(--bd);border-radius:11px;padding:9px 13px;width:100%">${S.stages.map(x=>`<option ${x===subjStage?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
   ${subs.map((s,i)=>`<div class="subrow"><input value="${esc(s.name)}" onchange="editSubj(${i},'name',this.value)"><input type="number" placeholder="الدرجة" value="${s.max||''}" onchange="editSubj(${i},'max',this.value)"><button class="btn sm red" onclick="rmSubj(${i})">×</button></div>`).join('')||'<small class="mut">لا توجد مواد لهذه المرحلة</small>'}

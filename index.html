@@ -10,6 +10,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 :root{--navy:#14305c;--navy2:#0b1d3f;--navy3:#1b3f78;--teal:#12a4c8;--teal2:#e3f5fa;--gold:#c9a24b;--bg:#edf1f7;--card:#fff;--tx:#14223b;--mut:#6b7a90;--bd:#e3e9f1;--ok:#16a06b;--okbg:#d8f3e7;--warn:#e58a14;--warnbg:#fdecd0;--bad:#d64545;--badbg:#fbe1e1;--sh:0 1px 2px rgba(15,35,70,.05),0 10px 28px rgba(15,35,70,.08)}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -599,7 +600,7 @@ async function openProfile(id){
  .hl b{font-size:15px;font-weight:800;color:#0f172a;display:block;line-height:1.3}.hl small{color:#64748b;font-size:11px}
  .hr{text-align:left;color:#475569;line-height:1.5}.hr b{font-size:16px;color:#0f172a}
  .top{display:flex;gap:10px;align-items:stretch}.tl{flex:1}
- .ph{width:36mm;min-height:46mm;border:1px solid #94a3b8;display:grid;place-items:center;color:#94a3b8;font-size:11px;overflow:hidden;flex-shrink:0;background:#f8fafc}.ph img{width:100%;height:100%;object-fit:cover;display:block}
+ .ph{width:40mm;height:60mm;border:1px solid #94a3b8;display:grid;place-items:center;color:#94a3b8;font-size:11px;overflow:hidden;flex-shrink:0;background:#f8fafc}.ph img{width:100%;height:100%;object-fit:cover;display:block}
  .st{font-weight:800;font-size:12.5px;color:#0f172a;margin:11px 0 4px;padding-right:8px;border-right:3px solid #475569;page-break-after:avoid}
  table{width:100%;border-collapse:collapse}.fm{table-layout:fixed}
  .fm th,.fm td,.gt th,.gt td{border:1px solid #cbd5e1;padding:4px 8px;vertical-align:middle}
@@ -968,6 +969,25 @@ function doImpXlsx(recs){
  XLSX.writeFile(wb,`import_students_${new Date().toISOString().slice(0,10)}.xlsx`);toast(`تم تصدير ${recs.length} طالب ✔`);
 }
 /* ---- إعدادات ملف الاستيراد ---- */
+/* ---- تحميل كل الصور في ملف مضغوط ---- */
+function photosCard(){const n=apps.filter(a=>a.hasPhoto).length;
+ return`<div class="card"><h4>تحميل صور الطلاب</h4><p class="mut" style="margin-bottom:10px">بيجمّع كل صور الطلاب في ملف ZIP واحد، كل صورة باسم كود الطالب (مثال: 1001.jpg). عدد الصور الحالية: <b>${n}</b>.</p><button class="btn" id="phZipBtn" onclick="downloadPhotosZip()">📦 تحميل كل الصور (ZIP)</button></div>`}
+async function downloadPhotosZip(){
+ if(typeof JSZip==='undefined')return toast('مكتبة الضغط لم تُحمّل — تأكد من الإنترنت وحدّث الصفحة');
+ const b=$('#phZipBtn');b.disabled=true;const t0=b.textContent;b.textContent='جارٍ تجميع الصور...';
+ try{
+  const s=await db.collection('photos').get();
+  if(s.empty){toast('لا توجد صور');return}
+  const zip=new JSZip();let n=0;
+  s.docs.forEach(d=>{const x=d.data(),m=String(x.data||'').match(/^data:image\/(\w+);base64,(.+)$/);if(!m)return;zip.file(`${x.code??d.id}.${m[1]==='jpeg'?'jpg':m[1]}`,m[2],{base64:true});n++});
+  if(!n){toast('لا توجد صور صالحة');return}
+  b.textContent=`جارٍ الضغط (${n} صورة)...`;
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`student_photos_${new Date().toISOString().slice(0,10)}.zip`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+  toast(`تم تحميل ${n} صورة ✔`);logAct('تحميل الصور',`${n} صورة (ZIP)`);
+ }catch(e){toast('تعذر التحميل: '+(e.code||e.message))}
+ finally{b.disabled=false;b.textContent=t0}
+}
 function importCard(){
  const c=impCfg(),pairs=[],seen=new Set(),add=(s,x)=>{const k=lvKey(s,x);if(!seen.has(k)&&(s||x)){seen.add(k);pairs.push([s||'',x||''])}};
  (S.stages||[]).forEach(s=>(S.sections||[]).forEach(x=>add(s,x)));apps.forEach(a=>add(a.stage,a.section));
@@ -1294,6 +1314,7 @@ function renderSettings(){
  </div></div>
  <div class="card"><h4>شعار المدرسة (يظهر في الطباعة وملف الطالب)</h4><div class="photo"><div class="pbox" style="width:140px;height:96px;background:#fff">${S.logo?`<img src="${S.logo}" style="object-fit:contain">`:'لا يوجد شعار'}</div><div><input type="file" id="lgFile" accept="image/*" hidden onchange="upLogo(this)"><button class="btn sm" onclick="$('#lgFile').click()">📤 رفع الشعار</button> ${S.logo?'<button class="btn sm red" onclick="rmLogo()">حذف</button>':''}<div class="mut" style="margin-top:6px;font-size:12px">يُصغَّر تلقائيًا. يُفضَّل PNG بخلفية شفافة.</div></div></div></div>
  ${sheetCard()}
+ ${photosCard()}
  ${importCard()}
  <div class="card"><h4>منطق سداد المصروفات</h4><div class="g gen">
   <div class="f"><label>حالة "تم السداد" (يظهر معها رقم الإيصال)</label>${sel(S.paidValue,"saveSettings({paidValue:this.value}).then(()=>toast('تم الحفظ'))")}</div>

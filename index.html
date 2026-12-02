@@ -131,7 +131,7 @@ details.enr>summary:before{content:'▾';margin-left:8px;color:var(--teal)}detai
 <body class="locked">
 <div id="login"><form class="lbox" onsubmit="doLogin();return false">
   <div class="lg2">🏫</div><h2>نظام التقديمات الجديدة</h2><p>سجّل الدخول للمتابعة</p>
-  <div class="f"><label>اسم المستخدم</label><input id="lg_u" autocomplete="username" placeholder="admin" dir="ltr" style="text-align:right"></div>
+  <div class="f"><label>اسم المستخدم</label><input id="lg_u" autocomplete="username" placeholder="" dir="ltr" style="text-align:right"></div>
   <div class="f"><label>كلمة المرور</label><input id="lg_p" type="password" autocomplete="current-password" dir="ltr" style="text-align:right"></div>
   <button class="btn" type="submit" id="lg_b">دخول</button><div id="lg_err"></div>
 </form></div>
@@ -141,7 +141,7 @@ details.enr>summary:before{content:'▾';margin-left:8px;color:var(--teal)}detai
   <div class="ft">نظام التقديمات الجديدة</div>
 </aside>
 <div class="wrap">
-  <div class="top"><h1 id="pgTitle">التقديمات</h1><div class="st"><span class="dot" id="dot"></span><span id="stTxt">جارٍ الاتصال...</span><span style="margin:0 8px;opacity:.4">|</span><span id="userTx" dir="ltr"></span><button class="btn out sm" style="margin-right:8px" onclick="logout()">تسجيل خروج</button></div></div>
+  <div class="top"><h1 id="pgTitle">التقديمات</h1><div class="st"><span class="dot" id="dot"></span><span id="stTxt">جارٍ الاتصال...</span><span style="margin:0 8px;opacity:.4">|</span><span id="userTx" dir="ltr"></span><button class="btn out sm" style="margin-right:8px" onclick="chgPass()" title="تغيير كلمة المرور">🔑</button><button class="btn out sm" style="margin-right:8px" onclick="logout()">تسجيل خروج</button></div></div>
   <main id="main"></main>
 </div>
 
@@ -270,18 +270,26 @@ function init(){
  if(!cfg&&FIREBASE_CONFIG.apiKey&&!FIREBASE_CONFIG.apiKey.startsWith('PASTE'))cfg=FIREBASE_CONFIG;
  buildNav();
  if(!cfg){showSetup();return}
- try{firebase.initializeApp(cfg);db=firebase.firestore();}catch(e){showSetup(e.message);return}
+ try{FBCFG=cfg;firebase.initializeApp(cfg);db=firebase.firestore();}catch(e){showSetup(e.message);return}
  let started=false;
- firebase.auth().onAuthStateChanged(u=>{
-  if(u){document.body.classList.remove('locked');$('#userTx').textContent=u.email;if(!started){started=true;start()}}
-  else document.body.classList.add('locked');
+ firebase.auth().onAuthStateChanged(async u=>{
+  if(!u){document.body.classList.add('locked');return}
+  let ok=false;
+  if((u.email||'').toLowerCase()===ADMIN_EMAIL){ME={admin:true,edit:true,perms:{},name:'الأدمن',email:u.email};ok=true}
+  else{try{const d=await db.doc('users/'+u.uid).get();if(d.exists&&!d.data().disabled){ME={admin:false,uid:u.uid,email:u.email,perms:{},edit:false,...d.data()};ok=true}}catch(e){}}
+  if(!ok){document.body.classList.add('locked');const er=$('#lg_err');if(er)er.textContent='الحساب ده غير مفعّل أو غير مسجل في النظام';firebase.auth().signOut();return}
+  document.body.classList.remove('locked');$('#userTx').textContent=(ME.name&&!ME.admin?ME.name+' — ':'')+u.email;
+  if(!started){started=true;buildNav();start();logAct('دخول للنظام','')}
  });
 }
+const ADMIN_EMAIL='admin@adimision.com';
+let ME={admin:false,perms:{},edit:false},FBCFG=null;
 const LOGIN_DOMAIN='adimision.com'; /* اسم مستخدم بدون @ يتحول إلى اسم@adimision.com */
 async function doLogin(){
  const u=$('#lg_u').value.trim(),p=$('#lg_p').value,er=$('#lg_err'),b=$('#lg_b');er.textContent='';
  if(!u||!p){er.textContent='اكتب اسم المستخدم وكلمة المرور';return}
- const email=u.includes('@')?u:`${u}@${LOGIN_DOMAIN}`;b.disabled=true;
+ if(!u.includes('@')){er.textContent='اسم المستخدم أو كلمة المرور غير صحيحة';return}
+ const email=u;b.disabled=true;
  try{await firebase.auth().signInWithEmailAndPassword(email,p)}
  catch(e){const m={'auth/invalid-credential':'اسم المستخدم أو كلمة المرور غير صحيحة','auth/wrong-password':'كلمة المرور غير صحيحة','auth/user-not-found':'المستخدم غير موجود','auth/too-many-requests':'محاولات كثيرة، حاول بعد قليل','auth/network-request-failed':'تعذر الاتصال بالإنترنت','auth/operation-not-allowed':'فعّل Email/Password من Firebase ← Authentication'};er.textContent=m[e.code]||('خطأ: '+e.code)}
  b.disabled=false;
@@ -304,16 +312,16 @@ function start(){
    if(curTab==='control'){if(sub==='set'){const ae=document.activeElement;if(!(ae&&ae.tagName==='INPUT'&&ae.closest('#main')))renderSettings()}}else{buildFilters();refresh()}},onErr);
  db.doc('settings/counter').onSnapshot(s=>{nextCode=s.exists?s.data().next:null;const e=$('#nextCodeTx');if(e)e.textContent=nextCode??S.startCode},onErr);
  db.collection('applications').onSnapshot(s=>{apps=s.docs.map(d=>({id:d.id,...d.data()}));setSt(true,'متصل — '+apps.length+' تقديم');refresh()},onErr);
- go('apps');
+ go(Object.keys(TABS).find(canTab)||'apps');
 }
 function applyBrand(){$('#schoolName').textContent=S.schoolName;$('.logo .lg').innerHTML=S.logo?`<img src="${S.logo}">`:'🏫'}
-const saveSettings=async o=>{Object.assign(S,o);await db.doc('settings/main').set(o,{merge:true})};
+const saveSettings=async o=>{Object.assign(S,o);await db.doc('settings/main').set(o,{merge:true});logAct('تعديل إعدادات',Object.keys(o).join('، '))};
 
 /* =============== التنقل =============== */
-function buildNav(){$('#nav').innerHTML=Object.entries(TABS).map(([k,[t,i]])=>`<a data-t="${k}" onclick="go('${k}')"><i>${i}</i>${t}</a>`).join('')}
-function go(t){curTab=t;$$('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===t));$('#pgTitle').textContent=TABS[t][0];t==='control'?buildControl():buildTab()}
+function buildNav(){$('#nav').innerHTML=Object.entries(TABS).filter(([k])=>canTab(k)).map(([k,[t,i]])=>`<a data-t="${k}" onclick="go('${k}')"><i>${i}</i>${t}</a>`).join('')}
+function go(t){if(!canTab(t))return;curTab=t;$$('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.t===t));$('#pgTitle').textContent=TABS[t][0];t==='control'?buildControl():buildTab()}
 function buildTab(){
- $('#main').innerHTML=`<div class="head"><h2>${TABS[curTab][0]}</h2>${curTab==='apps'?'<button class="btn" onclick="editApp()">+ إضافة تقديم جديد</button>':''}${curTab==='students'?'<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="incompleteDocs()">📑 ورق غير مكتمل</button><button class="btn" onclick="missingPhotos()">🖼 صور ناقصة</button></div>':''}</div>
+ $('#main').innerHTML=`<div class="head"><h2>${TABS[curTab][0]}</h2>${curTab==='apps'&&canEdit()?'<button class="btn" onclick="editApp()">+ إضافة تقديم جديد</button>':''}${curTab==='students'?'<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" onclick="incompleteDocs()">📑 ورق غير مكتمل</button><button class="btn" onclick="missingPhotos()">🖼 صور ناقصة</button></div>':''}</div>
  <div id="stats" class="stats"></div>
  ${curTab==='apps'?'<div id="enr"></div>':''}
  <div class="card"><div class="fbar" id="fbar"></div>
@@ -363,7 +371,7 @@ const badge=(k,v)=>{if(!v&&v!==0)return'';let c='b-gray';
  if(k==='level')c=({'ضعيف':'b-bad','مقبول':'b-warn','متوسط':'b-blue','ممتاز':'b-ok'})[v]||'b-gray';
  return`<span class="bdg ${c}">${esc(v)}</span>`};
 const BADGE=['admStatus','payStatus','level'];
-async function toggle(id,k,v){try{await db.collection('applications').doc(id).update({[k]:v,updatedAt:Date.now()})}catch(e){toast('تعذر الحفظ')}}
+async function toggle(id,k,v){if(!needEdit()){refresh();return}try{await db.collection('applications').doc(id).update({[k]:v,updatedAt:Date.now()});const a=apps.find(x=>x.id===id),c=baseCols().find(x=>x.k===k);logAct('تغيير حالة',`${a?a.name+' (كود '+a.code+')':id} — ${c?c.l:k}: ${v?'نعم':'لا'}`)}catch(e){toast('تعذر الحفظ')}}
 function refresh(){
  if(curTab==='control'){if(sub==='an')drawAnalytics();return}
  if(!$('#tbl'))return;
@@ -372,13 +380,14 @@ function refresh(){
  const pages=Math.max(1,Math.ceil(rows.length/PER));if(P[curTab]>pages)P[curTab]=pages;
  const slice=rows.slice((P[curTab]-1)*PER,P[curTab]*PER);
  $('#cnt').textContent=`عرض ${rows.length} من ${base.length}`;
- const cell=(c,a)=>c.chk?`<input type="checkbox" ${a[c.k]?'checked':''} onchange="toggle('${a.id}','${c.k}',this.checked)">`:BADGE.includes(c.k)?badge(c.k,c.f(a)):esc(c.f(a));
+ const cell=(c,a)=>c.chk?`<input type="checkbox" ${a[c.k]?'checked':''} ${canEdit()?'':'disabled'} onchange="toggle('${a.id}','${c.k}',this.checked)">`:BADGE.includes(c.k)?badge(c.k,c.f(a)):esc(c.f(a));
  const emptyMsg={apps:'لا توجد تقديمات مطابقة',grades:'يظهر هنا فقط من حالة سداده "تم السداد" أو "استثناء"',students:'يظهر هنا فقط من حالة سداده "تم السداد" أو "استثناء"',wd:'لا توجد ملفات مسحوبة'}[curTab];
  $('#tbl').innerHTML=rows.length?`<table><thead><tr>${cols.map(c=>`<th>${esc(c.l)}</th>`).join('')}<th>إجراءات</th></tr></thead><tbody>${slice.map(a=>`<tr>${cols.map(c=>`<td>${cell(c,a)}</td>`).join('')}<td><div class="acts">${acts(a)}</div></td></tr>`).join('')}</tbody></table>`:`<div class="empty">${emptyMsg}</div>`;
  $('#pager').innerHTML=pages>1?Array.from({length:pages},(_,i)=>`<button class="${i+1===P[curTab]?'on':''}" onclick="P[curTab]=${i+1};refresh()">${i+1}</button>`).join(''):'';
 }
 function acts(a){
  const v=`<button class="btn sm out" onclick="viewApp('${a.id}')">عرض</button><button class="btn sm gold" onclick="openProfile('${a.id}')">📄 ملف</button><button class="btn sm wa" onclick="waPick('${a.id}')" title="واتساب">💬</button>`;
+ if(!canEdit())return v;
  if(curTab==='apps')return v+`<button class="btn sm navy" onclick="editApp('${a.id}')">تعديل</button><button class="btn sm red" onclick="delApp('${a.id}')">حذف</button>`;
  if(curTab==='grades')return`<button class="btn sm orange" onclick="gradeApp('${a.id}')">رصد</button>`+v;
  if(curTab==='wd')return v+`<button class="btn sm navy" onclick="editApp('${a.id}')">تعديل</button><button class="btn sm red" onclick="delApp('${a.id}')">حذف</button>`;
@@ -402,6 +411,7 @@ function dlPhoto(code){const u=photoCache[code];if(!u)return toast('لا توج�
 /* =============== نموذج التقديم =============== */
 function opts(arr,cur,ph='— اختر —'){return`<option value="">${ph}</option>`+[...new Set([...arr,...(cur&&!arr.includes(cur)?[cur]:[])])].map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('')}
 function editApp(id){
+ if(!needEdit())return;
  const a=id?apps.find(x=>x.id===id):{docs:{},sib:{has:false,count:0,names:[]}};
  a.docs=a.docs||{};a.sib=a.sib||{has:false,count:0,names:[]};formPhoto=undefined;
  const inp=(k,l,extra='')=>`<div class="f"><label>${l}</label><input data-k="${k}" value="${esc(a[k]||'')}" ${extra}></div>`;
@@ -502,6 +512,7 @@ function editApp(id){
  $('#saveBtn',o).onclick=()=>saveApp(o,id,a);
 }
 async function saveApp(o,id,old){
+ if(!needEdit())return;
  const g=k=>$(`[data-k="${k}"]`,o);const d={};
  $$('[data-k]',o).forEach(e=>{const k=e.dataset.k;if(['sibHas','sibCount'].includes(k))return;d[k]=e.type==='checkbox'?e.checked:e.value.trim()});
  /* الأساسي: الاسم + المرحلة + القسم فقط، والباقي اختياري */
@@ -535,12 +546,13 @@ async function saveApp(o,id,old){
     t.set(cref,{next:n+1});t.set(ref,d)});
    if(typeof formPhoto==='string')photoCache[usedCode]=formPhoto;
   }
+  logAct(id?'تعديل تقديم':'إضافة تقديم',`${d.name} (كود ${id?old.code:d.code})`+(id?' — '+(diffLabels(old,d).join('، ')||'بدون تغيير'):''));
   o.remove();toast(isWdVal(d)?'تم الحفظ — الملف انتقل إلى ملفات السحب':'تم الحفظ ✔');
  }catch(e){btn.disabled=false;toast('تعذر الحفظ: '+e.message)}
 }
 const isWdVal=d=>d.payStatus&&d.payStatus===S.withdrawValue;
-async function delApp(id){const a=apps.find(x=>x.id===id);if(!confirm(`حذف تقديم "${a.name}" (كود ${a.code})؟\nلن يُعاد استخدام الكود لأي طالب آخر.`))return;
- await db.collection('applications').doc(id).delete();if(a.hasPhoto){try{await db.collection('photos').doc(String(a.code)).delete()}catch(e){}}toast('تم الحذف')}
+async function delApp(id){if(!needEdit())return;const a=apps.find(x=>x.id===id);if(!confirm(`حذف تقديم "${a.name}" (كود ${a.code})؟\nلن يُعاد استخدام الكود لأي طالب آخر.`))return;
+ await db.collection('applications').doc(id).delete();if(a.hasPhoto){try{await db.collection('photos').doc(String(a.code)).delete()}catch(e){}}toast('تم الحذف');logAct('حذف تقديم',`${a.name} (كود ${a.code})`)}
 
 /* =============== عرض التفاصيل =============== */
 async function viewApp(id){
@@ -643,6 +655,7 @@ async function openProfile(id){
 
 /* =============== الرصد (بدون IQ) =============== */
 function gradeApp(id){
+ if(!needEdit())return;
  const a=apps.find(x=>x.id===id);const subs=S.subjects[a.stage]||[];
  const o=modal(`<h3>رصد: ${esc(a.name)} <span class="x" onclick="closeM(this)">×</span></h3>
  <p class="mut" style="margin-bottom:10px">كود ${a.code} — ${esc(a.stage||'بدون مرحلة')} ${esc(a.section||'')}</p>
@@ -653,7 +666,7 @@ function gradeApp(id){
  const calc=()=>{let t=0,mx=0,n=0;$$('[data-sub]',o).forEach(e=>{const v=parseFloat(e.value);const s=subs.find(x=>x.name===e.dataset.sub);if(!isNaN(v)){t+=v;mx+=+s.max||0;n++}});const b=$('#totBox',o);if(b)b.textContent=n?`المجموع: ${t}${mx?` من ${mx} — النسبة ${(t/mx*100).toFixed(1)}%`:''}`:'المجموع: —'};
  o.addEventListener('input',calc);calc();
  $('#gSave',o).onclick=async()=>{const sj={};$$('[data-sub]',o).forEach(e=>sj[e.dataset.sub]=e.value===''?'':parseFloat(e.value));
-  await db.collection('applications').doc(id).update({grading:{subjects:sj},level:$('#lvl',o).value,updatedAt:Date.now()});o.remove();toast('تم حفظ الرصد ✔')};
+  await db.collection('applications').doc(id).update({grading:{subjects:sj},level:$('#lvl',o).value,updatedAt:Date.now()});o.remove();toast('تم حفظ الرصد ✔');logAct('رصد',`${a.name} (كود ${a.code})`)};
 }
 
 /* =============== طباعة وتصدير =============== */
@@ -1084,10 +1097,155 @@ function appsReport(){
 
 /* =============== وحدة التحكم =============== */
 function buildControl(){
- $('#main').innerHTML=`<div class="head"><h2>وحدة التحكم</h2></div><div class="sub"><button id="sbAn" onclick="setSub('an')">📈 تحليل البيانات</button><button id="sbSet" onclick="setSub('set')">⚙️ الإعدادات</button></div><div id="ctl"></div>`;
+ $('#main').innerHTML=`<div class="head"><h2>وحدة التحكم</h2></div><div class="sub"><button id="sbAn" onclick="setSub('an')">📈 تحليل البيانات</button><button id="sbSet" onclick="setSub('set')">⚙️ الإعدادات</button><button id="sbUsers" onclick="setSub('users')">👥 المستخدمون</button><button id="sbLog" onclick="setSub('log')">🕘 سجل التحديثات</button></div><div id="ctl"></div>`;
  setSub(sub);
 }
-function setSub(s){sub=s;$('#sbAn').classList.toggle('on',s==='an');$('#sbSet').classList.toggle('on',s==='set');s==='an'?drawAnalytics():renderSettings()}
+function setSub(s){sub=s;[['an','sbAn'],['set','sbSet'],['users','sbUsers'],['log','sbLog']].forEach(([k,i])=>$('#'+i).classList.toggle('on',k===s));({an:drawAnalytics,set:renderSettings,users:renderUsers,log:renderLog})[s]()}
+
+
+/* =============== المستخدمون والصلاحيات + سجل التحديثات (للأدمن فقط) =============== */
+const PERM_TABS=['apps','grades','wd','students'];
+const canTab=k=>k==='control'?ME.admin:(ME.admin||!!(ME.perms&&ME.perms[k]));
+const canEdit=()=>ME.admin||ME.edit===true;
+const needEdit=()=>{if(canEdit())return true;toast('صلاحيتك مشاهدة فقط — مش مسموح بالتعديل');return false};
+function logAct(action,detail){try{db.collection('logs').add({t:Date.now(),user:ME.name||ME.email||'',email:ME.email||'',action,detail:detail||''}).catch(()=>{})}catch(e){}}
+function diffLabels(old,d){const sk=['updatedAt','docs','sib','grading','hasPhoto'],cols=baseCols(),out=[];
+ Object.keys(d).forEach(k=>{if(sk.includes(k))return;if(String(d[k]??'')!==String(old[k]??'')){const c=cols.find(x=>x.k===k);out.push(c?c.l:k)}});
+ if(JSON.stringify(d.docs||{})!==JSON.stringify(old.docs||{}))out.push('الأوراق');
+ if(JSON.stringify(d.sib||{})!==JSON.stringify(old.sib||{}))out.push('الإخوة');
+ if(formPhoto!==undefined)out.push('الصورة');
+ return out}
+const permChips=p=>PERM_TABS.filter(k=>p&&p[k]).map(k=>`<span class="chip">${TABS[k][0]}</span>`).join('')||'<small class="mut">—</small>';
+const FS_RULES=`rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function isAdmin() { return signed() && request.auth.token.email == 'admin@adimision.com'; }
+    function udoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function active() { return signed() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && udoc().get('disabled', false) != true; }
+    function canEdit() { return active() && udoc().get('edit', false) == true; }
+
+    match /users/{uid} {
+      allow read: if isAdmin() || (signed() && request.auth.uid == uid);
+      allow write: if isAdmin();
+    }
+    match /logs/{id} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() || active();
+    }
+    match /settings/counter {
+      allow read: if isAdmin() || active();
+      allow write: if isAdmin() || canEdit();
+    }
+    match /settings/{id} {
+      allow read: if isAdmin() || active();
+      allow write: if isAdmin();
+    }
+    match /applications/{id} {
+      allow read: if isAdmin() || active();
+      allow write: if isAdmin() || canEdit();
+    }
+    match /photos/{id} {
+      allow read: if isAdmin() || active();
+      allow write: if isAdmin() || canEdit();
+    }
+  }
+}`;
+let usersCache=[];
+async function renderUsers(){
+ const c=$('#ctl');c.innerHTML='<div class="empty">جارٍ التحميل...</div>';
+ try{const s=await db.collection('users').get();usersCache=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0))}
+ catch(e){c.innerHTML=`<div class="card"><div class="empty">تعذر تحميل المستخدمين (${esc(e.code||e.message)})<br>انسخ الـ Rules الجديدة في Firebase الأول:</div>${rulesBox()}</div>`;return}
+ c.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h4 style="margin:0">المستخدمون والصلاحيات</h4><button class="btn" onclick="userForm()">+ إضافة مستخدم</button></div>
+ ${usersCache.length?`<div class="twrap"><table><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>التبويبات المسموحة</th><th>الصلاحية</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>${usersCache.map(u=>`<tr><td>${esc(u.name||'')}</td><td dir="ltr" style="text-align:right">${esc(u.username||'')}</td><td><div class="chips">${permChips(u.perms)}</div></td><td>${u.edit?'مشاهدة + تعديل':'مشاهدة فقط'}</td><td>${u.disabled?'<span style="color:var(--bad);font-weight:700">معطّل</span>':'<span style="color:var(--ok);font-weight:700">نشط</span>'}</td><td><div class="acts"><button class="btn sm navy" onclick="userForm('${u.id}')">تعديل</button><button class="btn sm red" onclick="delUser('${u.id}')">حذف</button></div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">لا يوجد مستخدمون — اضغط "إضافة مستخدم"</div>'}
+ <p class="mut" style="margin-top:10px;font-size:12.5px">الأدمن (${ADMIN_EMAIL}) له كل الصلاحيات دايمًا وبيشوف وحدة التحكم وسجل التحديثات لوحده. لتعطيل مستخدم مؤقتًا استخدم "تعديل ← تعطيل الحساب".</p></div>
+ <div class="card" style="margin-top:16px"><h4>قواعد Firestore (Rules)</h4><p class="mut" style="margin-bottom:8px">لازم تتنسخ مرة واحدة في Firebase Console ← Firestore Database ← Rules ← Publish، وإلا الصلاحيات هتبقى شكلية.</p>${rulesBox()}</div>`;
+}
+function rulesBox(){return`<textarea id="rulesTx" readonly dir="ltr" style="width:100%;height:260px;border:1px solid var(--bd);border-radius:9px;padding:10px;font-family:monospace;font-size:12px">${esc(FS_RULES)}</textarea><div class="mfoot" style="margin-top:8px"><button class="btn" onclick="copyRules()">📋 نسخ القواعد</button></div>`}
+function copyRules(){const e=$('#rulesTx');e.select();try{navigator.clipboard.writeText(FS_RULES).then(()=>toast('تم النسخ ✔'),()=>{document.execCommand('copy');toast('تم النسخ ✔')})}catch(x){document.execCommand('copy');toast('تم النسخ ✔')}}
+function setPerm(m){PERM_TABS.forEach(k=>{const e=$('#u_p_'+k);if(e)e.checked=m==='all'||(m==='stu'&&k==='students')})}
+function userForm(id){
+ const u=id?usersCache.find(x=>x.id===id):{perms:{},edit:false};
+ const o=modal(`<h3>${id?'تعديل مستخدم':'إضافة مستخدم جديد'}<span class="x" onclick="closeM(this)">×</span></h3>
+ <div class="g">
+  <div class="f"><label>الاسم (للعرض)</label><input id="u_name" value="${esc(u.name||'')}"></div>
+  <div class="f"><label>اسم المستخدم (إنجليزي بدون مسافات) — الدومين بيتكمل تلقائي</label><div style="display:flex;align-items:center;gap:6px" dir="ltr"><input id="u_user" dir="ltr" style="flex:1" value="${esc((u.username||'').replace(/@.*$/,''))}" ${id?'disabled':''} placeholder="ahmed"><b style="color:var(--navy)">@${LOGIN_DOMAIN}</b></div></div>
+  ${id?'':'<div class="f"><label>كلمة المرور (6 أحرف أو أكتر)</label><input id="u_pass" dir="ltr"></div>'}
+ </div>
+ <h4 style="margin:16px 0 8px">التبويبات اللي يقدر يشوفها</h4>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm out" onclick="setPerm('all')">الكل (تقديمات + رصد + سحب + شؤون طلاب)</button><button class="btn sm out" onclick="setPerm('stu')">شؤون الطلاب فقط</button><button class="btn sm out" onclick="setPerm('none')">مسح الاختيار</button></div>
+ <div style="display:flex;gap:18px;flex-wrap:wrap">${PERM_TABS.map(k=>`<label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="u_p_${k}" ${u.perms&&u.perms[k]?'checked':''}>${TABS[k][1]} ${TABS[k][0]}</label>`).join('')}</div>
+ <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+  <label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="u_edit" ${u.edit?'checked':''}>يقدر يعدّل ويضيف ويحذف (لو مش مفعّلة = مشاهدة فقط)</label>
+  ${id?`<label style="display:flex;gap:6px;align-items:center;font-weight:700;color:var(--bad)"><input type="checkbox" id="u_dis" ${u.disabled?'checked':''}>تعطيل الحساب</label>`:''}
+ </div>
+ <div class="mfoot"><button class="btn out" onclick="closeM(this)">إلغاء</button><button class="btn" id="u_save">${id?'حفظ':'إنشاء المستخدم'}</button></div>`);
+ o.onmousedown=null;
+ $('#u_save',o).onclick=()=>saveUser(id,o);
+}
+async function saveUser(id,o){
+ const perms={};PERM_TABS.forEach(k=>perms[k]=$('#u_p_'+k).checked);
+ if(!PERM_TABS.some(k=>perms[k]))return toast('اختار تبويب واحد على الأقل');
+ const name=$('#u_name').value.trim(),edit=$('#u_edit').checked;
+ if(!name)return toast('اكتب اسم المستخدم للعرض');
+ const btn=$('#u_save');btn.disabled=true;let createdEmail='',createdPw='';
+ try{
+  if(id){
+   const disabled=$('#u_dis').checked;
+   await db.doc('users/'+id).update({name,perms,edit,disabled});
+   logAct('تعديل مستخدم',`${name} — ${PERM_TABS.filter(k=>perms[k]).map(k=>TABS[k][0]).join('، ')} — ${edit?'تعديل':'مشاهدة فقط'}${disabled?' — معطّل':''}`);
+  }else{
+   const un=$('#u_user').value.trim().toLowerCase(),pw=$('#u_pass').value;
+   if(!/^[a-z0-9._-]{3,}$/.test(un)){btn.disabled=false;return toast('اسم المستخدم: حروف إنجليزية وأرقام فقط (3 على الأقل)')}
+   if(pw.length<6){btn.disabled=false;return toast('كلمة المرور لازم 6 أحرف على الأقل')}
+   const email=`${un}@${LOGIN_DOMAIN}`;createdEmail=email;createdPw=pw;
+   /* نسخة Firebase تانية عشان إنشاء المستخدم ما يطلّعش الأدمن */
+   const sec=firebase.apps.find(a=>a.name==='sec')||firebase.initializeApp(FBCFG,'sec');
+   let uid;
+   try{const cr=await sec.auth().createUserWithEmailAndPassword(email,pw);uid=cr.user.uid;await sec.auth().signOut()}
+   catch(e){btn.disabled=false;return toast(e.code==='auth/email-already-in-use'?'اسم المستخدم ده مستخدم قبل كده — اختار اسم تاني':e.code==='auth/operation-not-allowed'?'فعّل Email/Password من Firebase ← Authentication':'تعذر إنشاء الحساب: '+(e.code||e.message))}
+   await db.doc('users/'+uid).set({username:un,email,name,perms,edit,disabled:false,createdAt:Date.now(),createdBy:ME.email});
+   logAct('إضافة مستخدم',`${name} (${un}) — ${PERM_TABS.filter(k=>perms[k]).map(k=>TABS[k][0]).join('، ')} — ${edit?'تعديل':'مشاهدة فقط'}`);
+  }
+  o.remove();toast('تم الحفظ ✔');renderUsers();if(!id)showCred(createdEmail,createdPw);
+ }catch(e){btn.disabled=false;toast('تعذر الحفظ: '+(e.code||e.message))}
+}
+function siteLink(){return location.protocol==='file:'?location.href.split('#')[0]:location.origin+location.pathname}
+function showCred(email,pw){
+ const txt=`رابط النظام: ${siteLink()}\nاسم المستخدم: ${email}\nكلمة المرور: ${pw}`;
+ const o=modal(`<h3>تم إنشاء المستخدم ✔<span class="x" onclick="closeM(this)">×</span></h3><p class="mut" style="margin-bottom:8px">انسخ البيانات دي وابعتها للمستخدم. كلمة المرور مش هتظهر تاني بعد القفل.</p><textarea id="credTx" readonly style="width:100%;height:110px;border:1px solid var(--bd);border-radius:9px;padding:10px;font-family:inherit;font-size:14px;line-height:1.9">${esc(txt)}</textarea><div class="mfoot"><button class="btn out" onclick="closeM(this)">إغلاق</button><button class="btn" id="credCp">📋 نسخ البيانات</button></div>`);
+ o.onmousedown=null;
+ $('#credCp',o).onclick=()=>{const e=$('#credTx',o);e.select();try{navigator.clipboard.writeText(txt).then(()=>toast('تم النسخ ✔'),()=>{document.execCommand('copy');toast('تم النسخ ✔')})}catch(x){document.execCommand('copy');toast('تم النسخ ✔')}};
+}
+async function delUser(id){
+ const u=usersCache.find(x=>x.id===id);
+ if(!confirm(`حذف المستخدم "${u.name}"؟\nهيتمنع من الدخول فورًا، لكن اسم المستخدم ${u.username} مش هينفع يتستخدم تاني. (لو عايز توقفه مؤقتًا استخدم "تعطيل الحساب")`))return;
+ try{await db.doc('users/'+id).delete();logAct('حذف مستخدم',`${u.name} (${u.username})`);toast('تم الحذف');renderUsers()}catch(e){toast('تعذر الحذف: '+(e.code||e.message))}
+}
+function chgPass(){
+ const o=modal(`<h3>تغيير كلمة المرور<span class="x" onclick="closeM(this)">×</span></h3><div class="g"><div class="f"><label>كلمة المرور الحالية</label><input id="pw0" type="password" dir="ltr"></div><div class="f"><label>كلمة المرور الجديدة (6 أحرف+)</label><input id="pw1" type="password" dir="ltr"></div></div><div class="mfoot"><button class="btn out" onclick="closeM(this)">إلغاء</button><button class="btn" id="pwGo">حفظ</button></div>`);
+ $('#pwGo',o).onclick=async()=>{const u=firebase.auth().currentUser,a=$('#pw0',o).value,b=$('#pw1',o).value;
+  if(b.length<6)return toast('كلمة المرور الجديدة لازم 6 أحرف على الأقل');
+  try{await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,a));await u.updatePassword(b);o.remove();toast('تم تغيير كلمة المرور ✔');logAct('تغيير كلمة المرور','')}
+  catch(e){toast(['auth/invalid-credential','auth/wrong-password'].includes(e.code)?'كلمة المرور الحالية غير صحيحة':'تعذر التغيير: '+(e.code||e.message))}};
+}
+/* ---- سجل التحديثات ---- */
+let logCache=[];
+const fmtT=t=>{const d=new Date(t);return d.toLocaleDateString('en-GB')+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})};
+async function renderLog(){
+ const c=$('#ctl');c.innerHTML='<div class="empty">جارٍ التحميل...</div>';
+ try{const s=await db.collection('logs').orderBy('t','desc').limit(500).get();logCache=s.docs.map(d=>d.data())}
+ catch(e){c.innerHTML=`<div class="empty">تعذر تحميل السجل (${esc(e.code||e.message)})<br>تأكد من نسخ الـ Rules الجديدة من تبويب المستخدمون</div>`;return}
+ const us=[...new Set(logCache.map(x=>x.user))],ac=[...new Set(logCache.map(x=>x.action))];
+ c.innerHTML=`<div class="card"><h4>سجل التحديثات (آخر 500 عملية)</h4>
+ <div class="tbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px"><select id="lg_fu" onchange="drawLog()"><option value="">كل المستخدمين</option>${us.map(x=>`<option>${esc(x)}</option>`).join('')}</select><select id="lg_fa" onchange="drawLog()"><option value="">كل العمليات</option>${ac.map(x=>`<option>${esc(x)}</option>`).join('')}</select><input id="lg_fq" placeholder="بحث في التفاصيل (اسم طالب / كود)" oninput="drawLog()" style="min-width:220px"><span class="mut" id="lg_cnt"></span><span class="sp"></span><button class="btn out" onclick="renderLog()">🔄 تحديث</button><button class="btn out" onclick="logXlsx()">⬇ Excel</button></div>
+ <div class="twrap" style="max-height:62vh"><div id="lgT"></div></div></div>`;
+ drawLog();
+}
+const logFiltered=()=>{const u=$('#lg_fu').value,a=$('#lg_fa').value,q=nrm($('#lg_fq').value);return logCache.filter(x=>(!u||x.user===u)&&(!a||x.action===a)&&(!q||nrm((x.detail||'')+' '+x.user).includes(q)))};
+function drawLog(){const r=logFiltered();$('#lg_cnt').textContent=`${r.length} عملية`;
+ $('#lgT').innerHTML=r.length?`<table><thead><tr><th>الوقت</th><th>المستخدم</th><th>العملية</th><th>التفاصيل</th></tr></thead><tbody>${r.map(x=>`<tr><td style="white-space:nowrap" dir="ltr">${fmtT(x.t)}</td><td>${esc(x.user)}</td><td><b>${esc(x.action)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">لا توجد عمليات</div>'}
+function logXlsx(){const r=logFiltered();if(!r.length)return toast('لا توجد بيانات');const ws=XLSX.utils.aoa_to_sheet([['الوقت','المستخدم','العملية','التفاصيل'],...r.map(x=>[fmtT(x.t),x.user,x.action,x.detail])]);ws['!cols']=[{wch:18},{wch:18},{wch:18},{wch:70}];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Log');XLSX.writeFile(wb,'سجل_التحديثات_'+new Date().toISOString().slice(0,10)+'.xlsx')}
 
 /* ---- الإعدادات ---- */
 function listEd(key,title){

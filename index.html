@@ -120,6 +120,17 @@ body.locked #login{display:flex}
 details.enr>summary{cursor:pointer;font-weight:800;color:var(--navy);font-size:16.5px;list-style:none;margin-bottom:10px}details.enr>summary::-webkit-details-marker{display:none}
 details.enr>summary:before{content:'▾';margin-left:8px;color:var(--teal)}details.enr:not([open])>summary:before{content:'◂'}
 .enrchart{position:relative;height:460px;margin:14px 0 18px;background:#fbfcfe;border:1px solid var(--bd);border-radius:14px;padding:10px 14px}
+.usec{border:1px solid var(--bd);border-radius:14px;padding:14px 16px;margin-top:14px;background:#fbfcfe}
+.usec h5{color:var(--navy);font-size:14.5px;font-weight:800;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.upre{display:flex;gap:6px;flex-wrap:wrap}
+.udom{display:flex;align-items:center;gap:8px}.udom input{flex:1;min-width:0}.udom b{color:var(--navy);white-space:nowrap;background:var(--teal2);padding:8px 10px;border-radius:9px;font-size:13px}
+.ptiles{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.ptile{position:relative;display:flex;align-items:center;gap:10px;border:1.5px solid var(--bd);background:#fff;border-radius:12px;padding:12px 14px;cursor:pointer;font-weight:700;color:var(--tx);transition:.15s}
+.ptile input{position:absolute;opacity:0;pointer-events:none}.ptile i{font-style:normal;font-size:21px}.ptile small{display:block;font-weight:500;color:var(--mut);font-size:11.5px;margin-top:2px}
+.ptile .tick{margin-right:auto;width:21px;height:21px;border-radius:50%;border:2px solid #c5d0de;display:grid;place-items:center;font-size:12px;color:#fff;flex-shrink:0}
+.ptile:has(input:checked){border-color:var(--navy3);background:var(--teal2);box-shadow:0 0 0 3px rgba(18,164,200,.14)}
+.ptile:has(input:checked) .tick{background:var(--navy3);border-color:var(--navy3)}.ptile:has(input:checked) .tick:after{content:'✓'}
+.ubad{padding:10px 12px}.ptile.bad:has(input:checked){border-color:var(--bad);background:var(--badbg);box-shadow:0 0 0 3px rgba(214,69,69,.12)}.ptile.bad:has(input:checked) .tick{background:var(--bad);border-color:var(--bad)}
+@media(max-width:520px){.ptiles{grid-template-columns:1fr}}
 .warnbox{background:var(--warnbg);color:#8a5204;border-radius:11px;padding:9px 14px;margin-top:8px;font-weight:600}
 .stg td{background:#f1f6fb!important;font-weight:700}.clrow{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--bd)}.clrow>b{min-width:110px;color:var(--navy);padding-top:4px}
 .cl{background:#eef3f9;color:#2b3b55;padding:4px 12px;border-radius:9px;font-weight:600;border:1.5px solid transparent}
@@ -1164,29 +1175,34 @@ async function renderUsers(){
 function rulesBox(){return`<textarea id="rulesTx" readonly dir="ltr" style="width:100%;height:260px;border:1px solid var(--bd);border-radius:9px;padding:10px;font-family:monospace;font-size:12px">${esc(FS_RULES)}</textarea><div class="mfoot" style="margin-top:8px"><button class="btn" onclick="copyRules()">📋 نسخ القواعد</button></div>`}
 function copyRules(){const e=$('#rulesTx');e.select();try{navigator.clipboard.writeText(FS_RULES).then(()=>toast('تم النسخ ✔'),()=>{document.execCommand('copy');toast('تم النسخ ✔')})}catch(x){document.execCommand('copy');toast('تم النسخ ✔')}}
 function setPerm(m){PERM_TABS.forEach(k=>{const e=$('#u_p_'+k);if(e)e.checked=m==='all'||(m==='stu'&&k==='students')})}
+function genPw(){const c='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';const a=new Uint32Array(10);crypto.getRandomValues(a);a.forEach(n=>s+=c[n%c.length]);$('#u_pass').value=s}
 function userForm(id){
  const u=id?usersCache.find(x=>x.id===id):{perms:{},edit:false};
+ const tile=(k)=>`<label class="ptile"><input type="checkbox" id="u_p_${k}" ${u.perms&&u.perms[k]?'checked':''}><i>${TABS[k][1]}</i><span>${TABS[k][0]}</span><span class="tick"></span></label>`;
+ const acc=(v,ic,tt,ds)=>`<label class="ptile"><input type="radio" name="uacc" value="${v}" ${(v==='e')===!!u.edit?'checked':''}><i>${ic}</i><span>${tt}<small>${ds}</small></span><span class="tick"></span></label>`;
  const o=modal(`<h3>${id?'تعديل مستخدم':'إضافة مستخدم جديد'}<span class="x" onclick="closeM(this)">×</span></h3>
- <div class="g">
-  <div class="f"><label>الاسم (للعرض)</label><input id="u_name" value="${esc(u.name||'')}"></div>
-  <div class="f"><label>اسم المستخدم (إنجليزي بدون مسافات) — الدومين بيتكمل تلقائي</label><div style="display:flex;align-items:center;gap:6px" dir="ltr"><input id="u_user" dir="ltr" style="flex:1" value="${esc((u.username||'').replace(/@.*$/,''))}" ${id?'disabled':''} placeholder="ahmed"><b style="color:var(--navy)">@${LOGIN_DOMAIN}</b></div></div>
-  ${id?'':'<div class="f"><label>كلمة المرور (6 أحرف أو أكتر)</label><input id="u_pass" dir="ltr"></div>'}
+ <div class="usec" style="margin-top:0"><h5>👤 بيانات الحساب</h5>
+  <div class="g">
+   <div class="f"><label>الاسم (للعرض)</label><input id="u_name" value="${esc(u.name||'')}" placeholder="مثال: أحمد محمد"></div>
+   <div class="f"><label>اسم المستخدم (إنجليزي بدون مسافات)</label><div class="udom" dir="ltr"><input id="u_user" value="${esc((u.username||'').replace(/@.*$/,''))}" ${id?'disabled':''} placeholder="ahmed"><b>@${LOGIN_DOMAIN}</b></div></div>
+   ${id?'':'<div class="f" style="grid-column:1/-1"><label>كلمة المرور (6 أحرف أو أكتر)</label><div class="udom" dir="ltr"><input id="u_pass" placeholder="••••••"><button type="button" class="btn sm out" onclick="genPw()">🎲 توليد</button></div></div>'}
+  </div>
  </div>
- <h4 style="margin:16px 0 8px">التبويبات اللي يقدر يشوفها</h4>
- <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm out" onclick="setPerm('all')">الكل (تقديمات + رصد + سحب + شؤون طلاب)</button><button class="btn sm out" onclick="setPerm('stu')">شؤون الطلاب فقط</button><button class="btn sm out" onclick="setPerm('none')">مسح الاختيار</button></div>
- <div style="display:flex;gap:18px;flex-wrap:wrap">${PERM_TABS.map(k=>`<label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="u_p_${k}" ${u.perms&&u.perms[k]?'checked':''}>${TABS[k][1]} ${TABS[k][0]}</label>`).join('')}</div>
- <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
-  <label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" id="u_edit" ${u.edit?'checked':''}>يقدر يعدّل ويضيف ويحذف (لو مش مفعّلة = مشاهدة فقط)</label>
-  ${id?`<label style="display:flex;gap:6px;align-items:center;font-weight:700;color:var(--bad)"><input type="checkbox" id="u_dis" ${u.disabled?'checked':''}>تعطيل الحساب</label>`:''}
+ <div class="usec"><h5><span>🗂 التبويبات المسموحة</span><span class="upre"><button type="button" class="btn sm out" onclick="setPerm('all')">الكل</button><button type="button" class="btn sm out" onclick="setPerm('stu')">شؤون الطلاب فقط</button><button type="button" class="btn sm out" onclick="setPerm('none')">مسح</button></span></h5>
+  <div class="ptiles">${PERM_TABS.map(tile).join('')}</div>
  </div>
- <div class="mfoot"><button class="btn out" onclick="closeM(this)">إلغاء</button><button class="btn" id="u_save">${id?'حفظ':'إنشاء المستخدم'}</button></div>`);
+ <div class="usec"><h5>🔐 مستوى الصلاحية</h5>
+  <div class="ptiles">${acc('v','👁','مشاهدة فقط','يشوف البيانات ويطبع ويصدّر')}${acc('e','✏️','مشاهدة + تعديل','يضيف ويعدّل ويحذف ويرصد')}</div>
+ </div>
+ ${id?`<div class="usec ubad"><label class="ptile bad"><input type="checkbox" id="u_dis" ${u.disabled?'checked':''}><i>⛔</i><span>تعطيل الحساب<small>يمنعه من الدخول مؤقتًا من غير حذف</small></span><span class="tick"></span></label></div>`:''}
+ <div class="mfoot"><button class="btn out" onclick="closeM(this)">إلغاء</button><button class="btn" id="u_save">${id?'حفظ التعديلات':'إنشاء المستخدم'}</button></div>`);
  o.onmousedown=null;
  $('#u_save',o).onclick=()=>saveUser(id,o);
 }
 async function saveUser(id,o){
  const perms={};PERM_TABS.forEach(k=>perms[k]=$('#u_p_'+k).checked);
  if(!PERM_TABS.some(k=>perms[k]))return toast('اختار تبويب واحد على الأقل');
- const name=$('#u_name').value.trim(),edit=$('#u_edit').checked;
+ const name=$('#u_name').value.trim(),edit=($('input[name=uacc]:checked')||{}).value==='e';
  if(!name)return toast('اكتب اسم المستخدم للعرض');
  const btn=$('#u_save');btn.disabled=true;let createdEmail='',createdPw='';
  try{

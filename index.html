@@ -1219,8 +1219,21 @@ function showCred(email,pw){
 }
 async function delUser(id){
  const u=usersCache.find(x=>x.id===id);
- if(!confirm(`حذف المستخدم "${u.name}"؟\nهيتمنع من الدخول فورًا، لكن اسم المستخدم ${u.username} مش هينفع يتستخدم تاني. (لو عايز توقفه مؤقتًا استخدم "تعطيل الحساب")`))return;
- try{await db.doc('users/'+id).delete();logAct('حذف مستخدم',`${u.name} (${u.username})`);toast('تم الحذف');renderUsers()}catch(e){toast('تعذر الحذف: '+(e.code||e.message))}
+ if(!confirm(`حذف المستخدم "${u.name}"؟`))return;
+ /* حذف حساب Authentication من المتصفح مش متاح للأدمن إلا لو عارف كلمة مرور المستخدم */
+ const pw=prompt(`لحذف حساب "${u.name}" نهائيًا من Authentication اكتب كلمة مروره.\nلو مش عارفها سيبها فاضية — هيتمنع من الدخول فورًا، وتمسح حسابه من Firebase Console ← Authentication.`);
+ if(pw===null)return;
+ let full=false;
+ try{
+  if(pw){
+   const sec=firebase.apps.find(a=>a.name==='sec')||firebase.initializeApp(FBCFG,'sec');
+   try{const cr=await sec.auth().signInWithEmailAndPassword(u.email,pw);await cr.user.delete();full=true}
+   catch(e){try{await sec.auth().signOut()}catch(x){}return toast(['auth/invalid-credential','auth/wrong-password'].includes(e.code)?'كلمة المرور غير صحيحة — لم يتم الحذف':'تعذر حذف الحساب: '+(e.code||e.message))}
+  }
+  await db.doc('users/'+id).delete();
+  logAct('حذف مستخدم',`${u.name} (${u.username})${full?' — مع حساب Authentication':' — الدخول متوقف (احذفه من Authentication يدويًا)'}`);
+  toast(full?'تم حذف المستخدم وحسابه نهائيًا ✔':'تم منعه من الدخول — احذفه من Authentication يدويًا');renderUsers();
+ }catch(e){toast('تعذر الحذف: '+(e.code||e.message))}
 }
 function chgPass(){
  const o=modal(`<h3>تغيير كلمة المرور<span class="x" onclick="closeM(this)">×</span></h3><div class="g"><div class="f"><label>كلمة المرور الحالية</label><input id="pw0" type="password" dir="ltr"></div><div class="f"><label>كلمة المرور الجديدة (6 أحرف+)</label><input id="pw1" type="password" dir="ltr"></div></div><div class="mfoot"><button class="btn out" onclick="closeM(this)">إلغاء</button><button class="btn" id="pwGo">حفظ</button></div>`);
